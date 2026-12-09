@@ -23,7 +23,7 @@ The product supports commerce research, product intelligence, and commercial ope
 
 The intended central orchestrator is the **Chief Commerce Intelligence Agent**. Specialist agents, if implemented, must be limited to commerce research, evidence handling, evaluation, and commercial operations. They must not acquire capabilities or data from unrelated product domains.
 
-The agents and live AI orchestration are not currently implemented. This specification describes the product boundary, not a claim that those capabilities are active.
+A bounded Chief workflow and twelve commerce-specialist roles are implemented in the application. The worker uses Tavily search and page extraction with optional SearXNG retrieval, analyzes the retrieved evidence with a configured LLM, passes structured findings between specialists, persists their outputs and source-linked unverified evidence, and synthesizes a job result. Scheduled jobs also save a structured report before attempting configurable SMTP delivery. Deterministic financial scenarios and gated opportunity assessments are available for manually maintained products; innovation and merchandising roles can return source-indexed proposals. Research execution still requires the migrations, provider credentials, and worker credentials. This specification describes the product boundary, not a claim that the remaining product vision is active. See [current build status](../../BUILD_STATUS.md).
 
 ## Application boundary
 

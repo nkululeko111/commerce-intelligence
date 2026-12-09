@@ -259,8 +259,48 @@ export default async function ProductSearchPage({
                     <input maxLength={2000} name="source_url" type="url" />
                   </label>
                   <label>
+                    Public product URL
+                    <input maxLength={2000} name="product_url" type="url" />
+                  </label>
+                  <label>
+                    Target audience
+                    <input maxLength={500} name="target_audience" />
+                  </label>
+                  <label>
+                    Acquisition cost
+                    <input min="0" name="acquisition_cost" step="0.01" type="number" />
+                  </label>
+                  <label>
+                    Acquisition currency
+                    <input defaultValue="ZAR" maxLength={3} name="acquisition_currency" required />
+                  </label>
+                  <label>
+                    Intended selling price (ZAR)
+                    <input min="0" name="selling_price_zar" step="0.01" type="number" />
+                  </label>
+                  <label>
+                    Current stock
+                    <input min="0" name="stock_quantity" step="1" type="number" />
+                  </label>
+                  <label>
+                    Product image URL (rights unverified by default)
+                    <input maxLength={2000} name="image_url" type="url" />
+                  </label>
+                  <label>
                     Description
                     <textarea maxLength={4000} name="description" />
+                  </label>
+                  <label>
+                    Specifications (JSON object)
+                    <textarea name="specifications" placeholder='{"material":"Cotton"}' />
+                  </label>
+                  <label>
+                    Variants (JSON array)
+                    <textarea name="variants" placeholder='[{"size":"M","colour":"Navy"}]' />
+                  </label>
+                  <label>
+                    Notes
+                    <textarea maxLength={4000} name="notes" />
                   </label>
                   <button className="commerce-primary" type="submit">
                     Save product record

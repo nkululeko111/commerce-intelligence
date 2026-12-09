@@ -9,8 +9,9 @@ The ZAR HORIZON Commerce Intelligence Engine is an independent business applicat
 - `apps/web` is a Next.js application using React, TypeScript, and Tailwind CSS.
 - The Next.js app serves the UI and its server-side route handlers.
 - A dedicated Supabase project provides operator authentication through Supabase Auth and stores records in the Commerce Intelligence PostgreSQL schema. Row-level security scopes records to their owner.
+- A separate long-lived worker claims owner-scoped research jobs from a Commerce-owned Supabase queue. It uses Tavily for hosted public search and page extraction, optional SearXNG for interchangeable retrieval/fallback, and Groq for structured evidence analysis; provider keys remain server-side.
 - `supabase/migrations/` contains the app-owned schema history.
-- Local development uses pnpm. The optional Compose configuration starts only the web app and connects it to the configured Supabase project.
+- Local development uses pnpm. The optional Compose profile can run the web app and research worker against the configured Supabase project.
 
 The authenticated web app is at `/commerce-intelligence`; `/commerce` redirects to it. Commerce pages and their route handlers use the Supabase session and commerce tables.
 
@@ -18,7 +19,9 @@ The authenticated web app is at `/commerce-intelligence`; `/commerce` redirects 
 
 The product scope covers discovery and evaluation of products, markets, trends, seasons, customers, competitors, and suppliers; deterministic profitability and landed-cost analysis; opportunity scoring; marketplace intelligence; listing preparation; inventory and sales intelligence; forecasting; and commercial decision support.
 
-The intended central orchestrator is the **Chief Commerce Intelligence Agent**. Any future specialist agents must operate only on commerce tasks and use approved commerce data and integrations. The current repository does not implement AI orchestration or live research ingestion; see [BUILD_STATUS.md](../../BUILD_STATUS.md).
+The research worker coordinates the **Chief Commerce Intelligence Agent** with twelve commerce-specialist roles. Specialists share structured earlier results, store their outputs and source-backed findings, and return a final synthesis. Financial scenarios use deterministic code, and opportunity recommendations require explicit evidence and financial gates. Search snippets and generated claims remain unverified until reviewed; see [BUILD_STATUS.md](../../BUILD_STATUS.md) for workflow boundaries.
+
+Scheduled research runs persist structured weekly reports before attempting configurable SMTP delivery. A delivery failure or missing SMTP configuration does not erase the saved report.
 
 ## Data and trust boundaries
 
@@ -27,7 +30,7 @@ The intended central orchestrator is the **Chief Commerce Intelligence Agent**. 
 - Row-level security remains enabled for commerce tables; application checks do not replace database policies.
 - Financial and landed-cost calculations must be deterministic and auditable.
 - Evidence, estimates, assumptions, and verified claims must remain distinguishable.
-- Public Supabase URL and publishable key are configuration, not privileged credentials. Service-role credentials must remain server-only.
+- Public Supabase URL and publishable key are configuration, not privileged credentials. The worker-only service-role credential must remain server-side and must not be passed to the web UI.
 
 ## Explicit non-dependencies
 
@@ -35,4 +38,4 @@ All application data requests use the Next.js server handlers and the dedicated 
 
 ## Current limitations
 
-Marketplace data ingestion, external research providers, forecasting, and agent orchestration are not active. The interface must not imply these capabilities are live until their commerce contracts, data flows, controls, and implementations exist.
+Tavily credentials and worker configuration are required for hosted research; SearXNG is an optional alternative. Live provider and SMTP delivery must be separately authenticated and verified. Persistent performance feedback, editable collection workflows, and public Amazon listing pages and submission tracking are not implemented. The Amazon specialist currently performs a local metadata-completeness check only.

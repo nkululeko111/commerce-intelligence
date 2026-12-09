@@ -5,7 +5,12 @@ const navigation = [
   { key: 'dashboard', label: 'Dashboard', href: '/commerce-intelligence/dashboard', icon: '▦' },
   { key: 'watchlist', label: 'Watchlist', href: '/commerce-intelligence/watchlist', icon: '◷' },
   { key: 'suppliers', label: 'Suppliers', href: '/commerce-intelligence/suppliers', icon: '♧' },
-  { key: 'insights', label: 'AI Insights', href: '/commerce-intelligence/research', icon: '✳' },
+  {
+    key: 'insights',
+    label: 'Research Evidence',
+    href: '/commerce-intelligence/research',
+    icon: '✳',
+  },
   { key: 'favorites', label: 'Favorites', href: '/commerce-intelligence/favorites', icon: '♡' },
   { key: 'settings', label: 'Settings', href: '/commerce-intelligence/settings', icon: '⚙' },
 ];
