@@ -1,58 +1,37 @@
-# ZAR HORIZON AI @WORK
+# ZAR HORIZON COMMERCE INTELLIGENCE ENGINE
 
-ZAR HORIZON AI @WORK is the technology division of ZAR HORIZON (Pty) Ltd, building purpose-specific
-AI digital employees. This repository establishes the shared platform and independent product boundaries. The first
-Business Partner workflow supports local business profiles, classified CSV imports, deterministic
-financial summaries, evidence-linked insights and internal action tracking. It does not execute
-external business actions or implement Hacker testing capabilities, payments, or billing.
+The ZAR HORIZON Commerce Intelligence Engine is a standalone business application owned by Zar Horizon (Pty) Ltd. It supports commerce research, product intelligence, and commercial operations. It does not depend on other product applications or their data, services, agents, or credentials.
 
-## Products
+## Product scope
 
-- **AI Business Partner** — intended to help entrepreneurs research, plan, run, and grow a business.
-- **AI Hacker** — intended to support security teams with authorised security assessments. No
-  security tools, targets, or test execution are enabled in this scaffold.
+The product is focused exclusively on:
 
-The two products have independent service and configuration boundaries. Read the
-[architecture overview](docs/architecture/overview.md) for the separation and tenancy design.
+- product discovery and opportunity research,
+- market, trend, seasonal, customer, and competitor intelligence,
+- supplier discovery and evaluation,
+- product profitability and landed-cost calculations,
+- opportunity scoring and Amazon marketplace intelligence,
+- product listing preparation,
+- inventory and sales intelligence,
+- commerce forecasting and commercial decision support.
 
-## Technology
+The Chief Commerce Intelligence Agent is the intended central orchestrator. Any specialist agents must remain commerce-focused. Agent orchestration and live research-provider ingestion are not implemented yet; see [BUILD_STATUS.md](BUILD_STATUS.md).
 
-- Web: Next.js, React, TypeScript, Tailwind CSS.
-- Existing Business Partner API: Python, FastAPI, Pydantic Settings, SQLAlchemy, Alembic.
-- Commerce Intelligence MVP database: Supabase Auth and Supabase-hosted PostgreSQL.
-- Existing Business Partner database: local PostgreSQL.
-- Workspace tools: pnpm and uv.
-- Local services: Docker Compose.
+## Architecture
 
-## Repository structure
+- `apps/web` — Next.js, React, TypeScript, and Tailwind application, including server-side route handlers.
+- A dedicated Supabase project — application authentication through Supabase Auth and the Commerce Intelligence PostgreSQL schema, secured with owner-scoped row-level security.
+- `supabase/migrations/` — commerce-owned schema migrations; these are retained and are the only database migrations in this repository.
+- `docs/` — current commerce architecture and development guidance.
 
-```text
-apps/
-  api/                    FastAPI application and Alembic migrations
-  web/                    Next.js Commerce Intelligence and Business Partner workspace
-agents/
-  business-partner/       Isolated Business Partner service scaffold
-  hacker/                 Isolated Hacker service scaffold
-docs/architecture/        Architecture decisions and boundaries
-tests/                    API and agent-boundary tests
-packages/                 Reserved for shared JavaScript packages
-.github/workflows/        CI checks
-```
+The app's own configuration is limited to `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (or the supported anon-key fallback). Never expose a Supabase service-role key through a `NEXT_PUBLIC_*` variable.
 
 ## Prerequisites
 
-- Node.js 22 and pnpm 9.15.9 (Corepack is included with Node.js).
-- Python 3.12 and uv.
-- Docker with Docker Compose v2 (for the full local stack).
-
-Python 3.12 remains the default development baseline. The workspace metadata now permits Python
-3.14 for compatibility testing, but that target is still provisional until the upstream runtime and
-framework dependency set is fully validated. Create the local Python environment with uv; the
-`.python-version` file selects the intended default version for local development.
-
-## Development documentation
-
-The repository includes a development foundation package in [docs/development](docs/development/), covering repository strategy, Git workflow, environment configuration, Docker usage, onboarding, CI, and security hygiene.
+- Node.js 22
+- pnpm 9.15.9 (Corepack is included with Node.js)
+- A Supabase project with the Commerce Intelligence migrations applied
+- Docker with Docker Compose v2 only if using the optional web container
 
 ## Local setup
 
@@ -63,118 +42,61 @@ The repository includes a development foundation package in [docs/development](d
    pnpm install
    ```
 
-2. Install Python 3.12 if it is not already available, then install uv and project packages:
-
-   ```powershell
-   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-   uv sync --all-packages --all-groups
-   ```
-
-3. Configure local environment:
+2. Configure local Supabase credentials:
 
    ```powershell
    Copy-Item .env.example .env
    ```
 
-   Replace the example PostgreSQL password in `.env` with a local-only value before starting
-   Compose. `.env` is ignored by Git.
+   Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in the ignored local `.env` file.
 
-### Commerce Intelligence MVP with Supabase
+3. Create a dedicated Supabase project for this application and apply the commerce migrations in timestamp order:
 
-The Commerce Intelligence product-search workspace uses Supabase Auth and PostgreSQL for real
-application data. It does not include seeded or mock commerce records.
-
-1. Create a Supabase project.
-2. Apply both migrations, in timestamp order, through the Supabase SQL editor or CLI:
    - `supabase/migrations/20261209183100_commerce_mvp.sql`
    - `supabase/migrations/20261209191800_commerce_discovery_ui.sql`
-3. Create at least one Supabase Auth user for an authorised Zar Horizon operator.
-4. Configure the web app environment:
 
-   ```text
-   NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
-   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-supabase-publishable-key
+4. Create an authorised operator in Supabase Auth, then start the app:
+
+   ```powershell
+   pnpm dev:web
    ```
 
-5. Start the web app and open `http://localhost:3000/commerce-intelligence/login`.
+   Open <http://localhost:3000/commerce-intelligence/login>.
 
-The Commerce Intelligence source lives in `apps/web/app/commerce-intelligence/`. The discovery
-workspace reads live records, supports catalogue search and filtering, and labels estimates and
-image-rights status from saved data. Favorites and image provenance require the second migration.
-Previous `/commerce` page URLs redirect to their `/commerce-intelligence` equivalents.
+The Next.js server route handlers use the authenticated Supabase session for commerce reads and writes. The app does not require a separate API service or local application database.
 
-Deploy the same `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` values in Vercel.
-Keep service-role credentials server-only and never add them to `NEXT_PUBLIC_*` variables.
+### Optional Docker Compose
 
-## Run the applications
-
-Start the web application:
+After setting the same two Supabase variables in `.env`, run:
 
 ```powershell
-pnpm dev:web
+docker compose up --build
 ```
 
-Start PostgreSQL and the API using Compose (the API applies database migrations on startup):
+This starts only the Commerce Intelligence web application. It does not start or connect to a local PostgreSQL database or a separate API.
 
-```powershell
-docker compose up --build db api
-```
+## Commerce workspace
 
-Alternatively, run the API locally after PostgreSQL is available and `.env` is configured:
+The authenticated workspace is under `apps/web/app/commerce-intelligence/`. It includes product discovery, catalog search and filtering, product details, suppliers, research, seasonal views, approvals, watchlists, favorites, and dashboard summaries. Data is read from the Commerce Intelligence Supabase schema; empty states do not invent records or metrics.
 
-```powershell
-uv run --package zar-horizon-api alembic -c apps/api/alembic.ini upgrade head
-uv run --package zar-horizon-api uvicorn --app-dir apps/api/src zar_horizon_api.main:app --reload
-```
+The `/commerce` URL redirects to `/commerce-intelligence`.
 
-The web app is at <http://localhost:3000>. The API health check is at
-<http://localhost:8000/health>, version information is at
-<http://localhost:8000/api/v1/version>, and interactive API documentation is at
-<http://localhost:8000/docs>.
-
-The Business Partner workspace is at <http://localhost:3000/business-partner>. It is a
-development-only, single local workspace without authentication. Use synthetic or non-sensitive
-data only. Its AI layer uses a configurable OpenAI-compatible endpoint; configure
-`BUSINESS_PARTNER_AI_CHAT_COMPLETIONS_URL` and `BUSINESS_PARTNER_AI_MODEL`. A key is required for
-remote endpoints, but not for local HTTP inference endpoints. Model name, version, source, licence
-and licence category are configurable and recorded with analysis when supplied. Licence categories
-distinguish `open_source`, `open_weights`, `restricted` and `unknown`; confirm model-specific
-commercial terms independently. The model strategy is open-source/open-weight-first and
-provider-independent: evaluate each model's actual capabilities, licence and privacy requirements
-instead of selecting by developer size or benchmark claims. AI Hacker will retain its own model
-selection and controlled security-task evaluation configuration; this sprint does not select or
-evaluate a Hacker model.
-
-Run the complete local stack with `docker compose up --build`. Stop it with
-`docker compose down`; add `-v` only when intentionally deleting the local PostgreSQL data volume.
-
-## Quality checks
+## Validation
 
 ```powershell
 pnpm format:check
 pnpm lint:web
 pnpm typecheck:web
 pnpm test:web
-pnpm lint:python
-pnpm format:python:check
-pnpm test:python
 pnpm build:web
 ```
 
-Python tests expect the uv workspace environment. PostgreSQL migrations can be checked against the
-Compose database using:
+## Security and data handling
 
-```powershell
-uv run --package zar-horizon-api alembic -c apps/api/alembic.ini upgrade head
-```
+- Keep local credentials in ignored `.env` files; tracked examples contain placeholders only.
+- Keep service-role credentials server-only.
+- Preserve Supabase row-level security and authenticated, owner-scoped data access.
+- Do not delete, reset, or migrate production commerce data as part of application cleanup.
+- Clearly distinguish verified information from estimates and assumptions.
 
-## Configuration and security
-
-Settings are environment-based; see [.env.example](.env.example). Never place real secrets in
-tracked files. Tenant-owned workspace and agent-session records include organisation identifiers,
-with a composite database constraint preventing a session from pairing a workspace with the wrong
-organisation. Authentication and request-level tenant authorization are not implemented yet and
-must be in place before exposing tenant data to users.
-
-Agent tools are not registered and both orchestration entry points explicitly remain unimplemented.
-The Hacker scaffold has no target configuration or security-testing capability.
+See [architecture overview](docs/architecture/overview.md), [commerce data architecture](docs/database/database-architecture-overview.md), and [local development setup](docs/development/local-development-setup.md).

@@ -19,7 +19,7 @@ export default function CommerceSidebar({ active }: { active: string }) {
         </span>
         <span>
           <strong>ZAR HORIZON</strong>
-          <small>COMMERCE INTELLIGENCE</small>
+          <small>COMMERCE INTELLIGENCE ENGINE</small>
         </span>
       </Link>
       <nav aria-label="Commerce navigation">

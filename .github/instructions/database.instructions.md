@@ -1,15 +1,13 @@
 ---
-applyTo: "apps/api/**/*.py,apps/api/**/*.toml,docs/database/**/*.md,**/*.sql"
+applyTo: 'docs/database/**/*.md,supabase/**/*.sql,apps/web/lib/supabase/**/*.ts'
 ---
 
-# Database and tenant isolation instructions
+# Commerce data and database instructions
 
-- Respect the data model in `docs/database/` as the baseline for tenant, workspace, and product boundaries.
-- Do not create or modify database models or migrations outside an explicitly approved design change.
-- Treat tenant isolation and workspace mapping as enforcement requirements, not UI preferences.
-- The backend must enforce product and workspace separation; the frontend must not be trusted as the security boundary.
-- If a change affects data lifecycle, permissions, or credential handling, review the architecture and database security documents before proceeding.
-- Avoid adding infrastructure or data stores that are not justified by the approved architecture.
-- Keep evidence, approval, and audit concerns aligned with the design requirements.
+- Use the dedicated Supabase project and Commerce Intelligence schema as this application's only data boundary.
+- Preserve existing commerce data. Do not drop tables, reset a project, or modify data through cleanup work.
+- Keep owner-scoped access enforced by Supabase row-level security and authenticated server-side handlers.
+- Do not add or modify database models or migrations without explicit approval.
+- Do not connect to or reuse another application's database or tables.
 
-Read `docs/database/`, `docs/architecture/`, and `docs/api/` before any database-related change.
+Read `docs/database/` and `docs/architecture/overview.md` before approved database changes.

@@ -1,42 +1,15 @@
-# CI/CD and release management
+# CI and release management
 
-## 1. Purpose
+## Current CI
 
-This document aligns the repository’s delivery process with its existing CI foundation while keeping the process minimal and reviewable.
+The repository workflow checks the web application with formatting, linting, type checking, tests, and a production build. It does not deploy the application or apply database migrations.
 
-## 2. Recommended release process
+## Release principles
 
-1. Developer creates a feature branch.
-2. Code is reviewed before merge.
-3. Automated checks run on the branch or pull request.
-4. Formatting, linting, and tests are executed.
-5. Relevant security validation is performed.
-6. Pull request is approved.
-7. Merge into the main branch occurs only after required checks pass.
-8. Staging deployment is performed when approved.
-9. Smoke and acceptance tests are completed.
-10. Production release requires explicit approval and verification.
+1. Review changes before merge.
+2. Require the relevant CI checks to pass.
+3. Keep deployment credentials in the deployment platform's secret store.
+4. Require explicit approval for production changes.
+5. Verify application health after an approved release.
 
-## 3. Required checks
-
-The repository already has a sensible base set of checks in the CI workflow. Those should continue to include:
-
-- formatting,
-- linting,
-- type checking,
-- web and Python tests,
-- database migration validation where relevant,
-- dependency health checks,
-- secrets scanning where the repo or deployment process is configured for it.
-
-## 4. Release controls
-
-- keep deployments small and reviewable,
-- separate local, test, staging, and production roles,
-- require explicit approval before production update,
-- preserve rollback capability,
-- verify production health after deployment.
-
-## 5. Important limitation
-
-This repository does not currently claim to have an operational production deployment pipeline. The enforcement model is therefore a documented recommendation, not a confirmed real deployment implementation.
+This repository does not claim to have an operational production release pipeline.

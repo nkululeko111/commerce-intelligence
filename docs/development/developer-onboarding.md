@@ -1,112 +1,35 @@
 # Developer onboarding
 
-## 1. Purpose
+## 1. Prepare the environment
 
-This document defines the basic onboarding flow for new developers joining ZAR HORIZON AI @WORK.
+Install Git, Node.js 22, and pnpm 9.15.9. Docker Compose v2 is optional.
 
-## 2. Onboarding steps
+## 2. Install dependencies
 
-### 1. Clone the repository
-
-```powershell
-git clone <repository-url>
-cd ZAR-HORIZON-AI-WORK
-```
-
-### 2. Install required tools
-
-Install:
-
-- Git
-- Node.js 22
-- pnpm 9.15.9
-- Python 3.12
-- uv
-- Docker Compose v2
-
-### 3. Configure environment variables
+From the repository root:
 
 ```powershell
-Copy-Item .env.example .env
-Copy-Item .env.development.example .env.development
-```
-
-Update local values, especially database credentials and local URLs.
-
-### 4. Install workspace dependencies
-
-```powershell
+corepack enable
 pnpm install
-uv sync --all-packages --all-groups
 ```
 
-### 5. Start local infrastructure
+## 3. Configure the Commerce Intelligence project
 
-```powershell
-docker compose up -d db
-```
+Copy `.env.example` to `.env`, then set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` to the dedicated Commerce Intelligence Supabase project. Apply the migrations in `supabase/migrations/` in timestamp order and create an operator in Supabase Auth.
 
-### 6. Run database migrations if needed
+Do not use credentials or databases from unrelated applications. Keep service-role credentials out of browser-visible variables and tracked files.
 
-```powershell
-uv run --package zar-horizon-api alembic -c apps/api/alembic.ini upgrade head
-```
-
-### 7. Start the application services
-
-Web:
+## 4. Start and validate the app
 
 ```powershell
 pnpm dev:web
-```
-
-API:
-
-```powershell
-uv run --package zar-horizon-api uvicorn --app-dir apps/api/src zar_horizon_api.main:app --reload
-```
-
-Or run the full local stack with Docker:
-
-```powershell
-docker compose up --build
-```
-
-### 8. Run tests and validation
-
-```powershell
 pnpm lint:web
 pnpm typecheck:web
 pnpm test:web
-pnpm lint:python
-pnpm test:python
 ```
 
-### 9. Run formatting checks
+Open <http://localhost:3000/commerce-intelligence/login>. `pnpm build:web` verifies the production build. Optional Docker startup uses `docker compose up --build` and starts only the web app.
 
-```powershell
-pnpm format:check
-pnpm format:python:check
-```
+## 5. Development boundaries
 
-### 10. Create a feature branch and submit a pull request
-
-```powershell
-git checkout -b feature/<short-name>
-```
-
-Before merging, ensure the branch is reviewed and validated according to the repository workflow.
-
-## 3. Recommended first-day checklist
-
-- confirm tool versions,
-- install dependencies,
-- confirm env files are created and local-only,
-- start Postgres,
-- run the app or Docker stack,
-- run the smallest relevant validation command,
-- create a feature branch before making changes.
-
-## 4. Summary
-
-The onboarding flow is intentionally simple and aligned with the existing repo. It uses the current pnpm + uv + Docker pattern already present in the codebase.
+Keep changes commerce-focused, preserve existing commerce data and row-level security, and do not claim integrations or AI agents are implemented unless they are present and verified.

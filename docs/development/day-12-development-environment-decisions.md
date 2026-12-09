@@ -1,51 +1,16 @@
-# Day 12 development environment decisions
+# Development environment decisions
 
-## 1. Summary
+## Current setup
 
-This document captures the development-environment decisions made during the Day 12 repository foundation review. The focus is to keep the repository practical, reproducible, and aligned with the architecture and product boundaries already documented in the earlier days.
+- Node.js 22 and pnpm 9.15.9 are used for the web application.
+- The application uses a dedicated Supabase project for authentication and commerce data.
+- Docker Compose is optional and starts only the web application.
+- `.env.example` and `.env.development.example` contain safe placeholders.
+- CI validates the web application without connecting to a project database.
 
-## 2. Retained repository structure
+## Operating principles
 
-- monorepo retained for now,
-- shared platform and product boundaries remain visible in directory structure,
-- development tooling remains centralised,
-- Docker and local tooling remain minimal and practical.
-
-## 3. Retained tooling and configuration
-
-- Node.js 22 and pnpm 9.15.9
-- Python 3.12 with uv
-- PostgreSQL 17 via Docker Compose
-- existing CI workflow for linting, tests, and migration checks
-- existing `.env.example` and local `.env` conventions
-
-## 4. New documentation and config created
-
-- repository strategy
-- Git workflow standards
-- local development setup
-- environment configuration guidance
-- Docker and local services guidance
-- developer onboarding steps
-- development standards
-- CI foundation guidance
-- repo security and hygiene guidance
-- development environment decision register
-
-## 5. New config file created
-
-- `.env.development.example`
-
-## 6. Existing files modified
-
-- `.gitignore` updated to track `.env.development.example` while continuing to ignore local env files
-
-## 7. Recommendations documented but not implemented
-
-- final branch protection configuration on GitHub
-- any future repository split if product deployment needs require it
-- expanded deployment or infrastructure automation beyond the current stage
-
-## 8. Final confirmation
-
-This Day 12 work is a documentation and repository-setup foundation task only. No runtime application code, product features, auth flows, API endpoints, database models, or product functionality were added or modified.
+- Keep the local environment reproducible and limited to the application's needs.
+- Preserve existing commerce records; do not reset a Supabase project for code changes.
+- Keep credentials out of version control and browser-visible privileged configuration.
+- Add infrastructure only for an approved, implemented commerce requirement.

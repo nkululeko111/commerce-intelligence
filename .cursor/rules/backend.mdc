@@ -1,13 +1,12 @@
 ---
-description: Backend implementation rules
-globs: ["apps/api/**/*.py", "agents/**/*.py"]
+description: Commerce server-side implementation rules
+globs: ["apps/web/app/api/**/*.ts", "apps/web/lib/**/*.ts"]
 ---
 
-# Backend rules
+# Server-side rules
 
-- Respect the FastAPI backend design and API contract baseline in `docs/api/`.
-- Do not invent routes, schemas, or integrations unless they are explicitly approved and documented.
-- Keep Python code readable, typed where practical, and aligned with the project standards.
-- Treat evidence, permissions, workspace and tenant enforcement as backend responsibilities.
-- Do not allow Business Partner and AI Hacker logic to share or inherit unsafe execution privileges.
-- Before a backend change with security or approval implications, inspect the architecture and API design docs.
+- Use existing Next.js route handlers and Supabase server clients.
+- Verify the authenticated user before accessing or mutating user-owned data.
+- Preserve Supabase row-level security and existing owner-scoped data access.
+- Do not add routes, schemas, integrations, or external services without explicit approval.
+- Read `docs/architecture/overview.md` and the relevant route before changing server behavior.

@@ -2,18 +2,11 @@
 node_modules/
 .pnpm-store/
 .next/
+*.tsbuildinfo
 out/
 dist/
 build/
 coverage/
-
-# Python
-.venv/
-__pycache__/
-*.py[cod]
-*.egg-info/
-.pytest_cache/
-.ruff_cache/
 
 # Environment and secrets
 .env

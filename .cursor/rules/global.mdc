@@ -5,13 +5,11 @@ alwaysApply: true
 
 # Global repository rules
 
-- Read the relevant design and architecture documents before modifying anything in this repository.
-- Treat `docs/products`, `docs/architecture`, `docs/database`, `docs/api`, `docs/ux`, and `docs/development` as the approved baseline.
-- Keep the monorepo structure and product separation intact. Shared platform code is not shared authority.
-- Do not invent product requirements, integrations, API contracts, or database entities.
-- Keep changes narrow, reviewable, and testable.
-- Never overwrite unrelated user work or delete files without explicit approval.
-- Avoid destructive Git operations and never commit, push, merge, or deploy without authorisation.
-- Never expose credentials, tokens, customer data, or secrets in prompts, code, logs, or generated files.
-- Do not claim tests or builds passed unless they were actually run and verified.
-- If a request conflicts with the approved architecture or product boundaries, stop and ask for clarification.
+- This repository is the standalone ZAR HORIZON Commerce Intelligence Engine, owned by Zar Horizon (Pty) Ltd.
+- Keep application behavior focused exclusively on commerce research, product intelligence, and commercial operations.
+- Read relevant code and docs before changes; keep changes narrow, reviewable, and testable.
+- Use the existing Next.js application, Supabase Auth, and Commerce Intelligence data schema. Do not depend on unrelated product apps, databases, agents, prompts, or services.
+- Preserve existing commerce data and Supabase row-level security.
+- Do not invent features, integrations, routes, API contracts, or database entities.
+- Never overwrite unrelated work, expose secrets/customer data, or claim checks passed unless they were actually run.
+- Do not commit, push, merge, or deploy without explicit authorisation.

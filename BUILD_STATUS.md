@@ -1,42 +1,46 @@
-# Zar Horizon Commerce Intelligence Build Status
+# ZAR HORIZON Commerce Intelligence Engine Build Status
 
-## Current application scope
+## Application boundary
 
-- Authenticated product-search workspace backed by Supabase records, with category, status, score
-  and market filters.
-- Database-backed catalogue, opportunity, supplier and estimate summaries; empty states do not
-  substitute demo products or fabricated metrics.
-- Product detail, research evidence, supplier, seasonal, approval and dashboard views.
-- Watchlist and favorites views. The signed-in favorites view and dashboard count were verified
-  against Supabase.
-- Product images display only when their rights status is recorded as `authorized`.
-- Shared, responsive Commerce Intelligence navigation.
+The repository is a standalone commerce application owned by Zar Horizon (Pty) Ltd. Its Next.js web app, Supabase Auth configuration, and Commerce Intelligence PostgreSQL schema are the only application boundary.
 
-## Validation
+The existing commerce Supabase tables and migrations are preserved. Cleanup removes only the unrelated application scaffolding; it does not drop tables, alter the commerce migrations, or delete database volumes.
 
-- Web lint, TypeScript type-check, tests and Prettier checks pass.
-- Production Next.js build passes.
-- Local development server responds at `http://localhost:3000/commerce-intelligence/login`.
-- The original Commerce MVP migration and its seven tables were verified through the Supabase data
-  API in the earlier setup.
-- The discovery UI migration is applied: the authenticated favorites query returned the expected
-  empty state.
+## Separation result
 
-## Supabase setup
+- Removed the unrelated Python API, agent packages, local database migration chain, associated tests and route, and their product-specific configuration.
+- Removed superseded product architecture, API, UX, and workflow documentation and replaced the current architecture and setup guidance with Commerce Intelligence-only documentation.
+- Updated the web package identity, visible application branding, CI, and optional Compose service to describe and run only this application.
+- Removed remaining empty legacy directories and Python-only ignore rules; removed the generated TypeScript build cache and ignored future cache output.
+- Preserved the commerce pages, authenticated Next.js route handlers, Supabase configuration, both commerce migrations, and all existing commerce data.
 
-For a fresh project, apply `supabase/migrations/20261209183100_commerce_mvp.sql` followed by
-`supabase/migrations/20261209191800_commerce_discovery_ui.sql`.
+## Implemented commerce workspace
 
-The web app uses `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (with the
-legacy anon-key name supported). Keep service-role credentials server-only. The tracked
-`.env.example` contains placeholders; local credentials belong in the ignored `.env`.
+- Authenticated product-search workspace backed by Supabase records, with category, status, score, and market filters.
+- Database-backed catalogue, opportunity, supplier, and estimate summaries; empty states do not substitute demo products or fabricated metrics.
+- Product detail, research evidence, supplier, seasonal, approval, and dashboard views.
+- Watchlist and favorites views.
+- Product images display only when rights status is recorded as `authorized`.
+- Responsive commerce navigation and Supabase-authenticated server route handlers.
 
 ## Not implemented
 
-- Live research-provider ingestion or AI orchestration.
-- Trend, social, customer-review and competitor monitoring.
-- Amazon SP-API listings, sales/order synchronization or inventory movements.
+- Chief Commerce Intelligence Agent orchestration or specialist agent execution.
+- Live research-provider ingestion, trend/social/customer-review/competitor monitoring.
+- Amazon SP-API listings, sales/order synchronization, or inventory movements.
 - Automated supplier sourcing or purchasing.
 
-These capabilities require their respective approved provider contracts, data workflows and
-execution controls; the interface does not claim that they are already active.
+These are roadmap capabilities, not currently active integrations or workflows.
+
+## Configuration and setup
+
+The app uses `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (with the supported anon-key fallback). Apply the commerce migrations in `supabase/migrations/` to a Supabase project. Keep service-role credentials server-only. See [README.md](README.md) for setup.
+
+## Validation
+
+- Passed: production web build, TypeScript type check, ESLint, and web tests (1 test).
+- Passed: `docker compose config --quiet`.
+- Passed: production HTTP smoke check (`/commerce-intelligence/login` returned 200; `/` returned 307).
+- Passed: Prettier check for every changed file.
+- `pnpm format:check` still reports formatting mismatches in 16 untouched files; changed files pass the targeted check.
+- Commerce migrations were not applied or replayed during cleanup, to avoid mutating the dedicated Supabase project. Their SQL files were preserved unchanged.

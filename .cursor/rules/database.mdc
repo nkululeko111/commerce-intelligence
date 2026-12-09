@@ -1,12 +1,12 @@
 ---
-description: Database and tenant boundaries
-globs: ["apps/api/**/*.py", "docs/database/**/*.md", "**/*.sql"]
+description: Commerce data and database boundaries
+globs: ["docs/database/**/*.md", "supabase/**/*.sql", "apps/web/lib/supabase/**/*.ts"]
 ---
 
 # Database rules
 
-- Use `docs/database/` and the architecture docs as the baseline for tenant, workspace, and product boundaries.
-- Do not create or modify database models or migrations outside an explicitly approved design change.
-- Keep product separation and tenant isolation as backend-enforced controls.
-- Do not treat the frontend as a trust boundary for access, permissions, or data protection.
-- Keep approval, evidence, and audit requirements aligned with the current design set.
+- Supabase Auth and the Commerce Intelligence schema are the only application database boundary.
+- Preserve existing commerce data; never drop tables or alter persistent data outside an explicitly approved design change.
+- Keep owner-scoped access enforced by Supabase row-level security and server-side authentication.
+- Do not add data models or migrations without explicit approval.
+- Do not connect to or reuse unrelated application databases or schemas.

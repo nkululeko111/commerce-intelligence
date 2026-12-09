@@ -1,5 +1,5 @@
 {
-  "name": "zar-horizon-ai-work",
+  "name": "zar-horizon-commerce-intelligence",
   "private": true,
   "packageManager": "pnpm@9.15.9",
   "scripts": {
@@ -9,9 +9,6 @@
     "typecheck:web": "pnpm --filter @zar-horizon/web typecheck",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "lint:python": "uv run ruff check .",
-    "format:python:check": "uv run ruff format --check .",
-    "test:python": "uv run pytest",
     "test:web": "pnpm --filter @zar-horizon/web test"
   },
   "devDependencies": {
