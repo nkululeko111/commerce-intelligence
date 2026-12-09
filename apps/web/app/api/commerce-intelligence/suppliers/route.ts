@@ -2,8 +2,6 @@ import { NextResponse } from 'next/server';
 import { isMissingSchemaColumn } from '@/lib/commerce-schema';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 
-const verificationStatuses = new Set(['unverified', 'verified', 'review_required']);
-
 function textValue(form: FormData, key: string) {
   const value = form.get(key);
   return typeof value === 'string' ? value.trim() : '';
@@ -69,8 +67,6 @@ export async function POST(request: Request) {
   const notes = textValue(form, 'notes');
   const productCategories = splitList(productCategoriesInput);
   const certifications = splitList(certificationsInput);
-  const verificationStatus = textValue(form, 'reliability_status') || 'unverified';
-
   if (
     !name ||
     name.length > 240 ||
@@ -89,8 +85,7 @@ export async function POST(request: Request) {
     productCategories.some((item) => item.length > 120) ||
     certifications.some((item) => item.length > 160) ||
     !isHttpUrl(website) ||
-    (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) ||
-    !verificationStatuses.has(verificationStatus)
+    (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
   ) {
     return NextResponse.json(
       { error: 'One or more supplier fields are invalid.' },
@@ -110,7 +105,6 @@ export async function POST(request: Request) {
     payment_terms: paymentTerms || null,
     certifications,
     notes: notes || null,
-    reliability_status: verificationStatus,
   };
 
   if (id) {
@@ -132,6 +126,7 @@ export async function POST(request: Request) {
   const { error } = await supabase.from('commerce_suppliers').insert({
     ...payload,
     owner_id: user.id,
+    reliability_status: 'unverified',
   });
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
   return NextResponse.redirect(

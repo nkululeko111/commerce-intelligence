@@ -617,7 +617,8 @@ function recordCacheHit(
 }
 
 function getSearxngSearchUrl() {
-  const configured = process.env.COMMERCE_SEARXNG_URL?.trim();
+  const configured =
+    process.env.COMMERCE_SEARXNG_URL?.trim() || process.env.COMMERCE_SEARXNG_ENDPOINT?.trim();
   if (!configured) {
     throw new Error(
       'SearXNG is not configured. Set COMMERCE_SEARXNG_URL to the Commerce search service.',
@@ -904,7 +905,9 @@ export async function runCommerceResearch(
   options: ResearchRunOptions = {},
 ) {
   const apiKey = process.env.TAVILY_API_KEY?.trim();
-  const searxngConfigured = Boolean(process.env.COMMERCE_SEARXNG_URL?.trim());
+  const searxngConfigured = Boolean(
+    process.env.COMMERCE_SEARXNG_URL?.trim() || process.env.COMMERCE_SEARXNG_ENDPOINT?.trim(),
+  );
   const preferredProvider = process.env.COMMERCE_RESEARCH_PROVIDER?.trim();
   if (preferredProvider && !['tavily', 'searxng'].includes(preferredProvider)) {
     throw new Error('COMMERCE_RESEARCH_PROVIDER must be "tavily" or "searxng".');
@@ -1170,6 +1173,8 @@ export function getResearchProviderReadiness() {
     searchProvider,
     providerConfigurationError,
     searchConfigured: !providerConfigurationError && searchProvider !== 'none',
-    workerConfigured: process.env.COMMERCE_RESEARCH_WORKER_CONFIGURED === 'true',
+    workerConfigured:
+      process.env.COMMERCE_RESEARCH_WORKER_CONFIGURED === 'true' ||
+      process.env.COMMERCE_RESEARCH_WORKER_ENABLED === 'true',
   };
 }

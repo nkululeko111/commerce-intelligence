@@ -35,7 +35,8 @@ The existing commerce Supabase tables and migrations are preserved. A read-only 
 - Scheduled jobs save a structured report with grouped evidence, specialist outputs, source links, risks, and missing inputs before attempting SMTP delivery. Email delivery has not been tested against a configured SMTP account; missing or failed SMTP configuration is recorded without discarding the report.
 - Owners can configure a recurring weekly schedule by day, local time, and IANA time zone; the default is Sunday at 06:00 Africa/Johannesburg.
 - The configured Groq credential was tested against the real API and returned valid structured JSON. No customer data was sent in that probe.
-- Tavily has not been authenticated with a real request in this environment because no Commerce-owned `TAVILY_API_KEY` is configured. Mocked provider tests pass, but this is not evidence of live service access. Worker execution remains unverified because the worker-enabled flag is false, required cache/report migrations are absent, and no worker process was run. SearXNG is optional and is not configured.
+- One authenticated Tavily search using the configured server-side key returned a result. The response did not include a credit count; the provider integration records credits when Tavily supplies them.
+- `corepack pnpm worker:web:research` started the persistent worker and passed its configured startup checks. The worker process remains running, but no queued research job was observed being claimed in this validation.
 
 ## Decision engine and agent execution
 
@@ -46,24 +47,22 @@ The existing commerce Supabase tables and migrations are preserved. A read-only 
 - Owner review and audit history are implemented for research evidence and supplier offers. Supplier discovery outputs remain unverified leads; no supplier quote is fabricated.
 - Research execution history now displays persisted structured specialist outputs, including inputs still required by financial, performance, and Amazon-preparation checks.
 
-## Not implemented or not connected
+## Implemented workflows requiring live setup
 
-- Retailer prices and supplier leads remain unverified research observations, not qualified offers.
-- An editable collection or product-concept workflow that promotes AI proposals into the manual catalogue.
-- A public product-page publishing workflow or Amazon URL submission and approval tracking. The Amazon agent checks local metadata only; it does not verify public accessibility or publish.
-- A user workflow for recording actual sales, returns, costs, or feedback and supplying those records to the performance agent.
-- Amazon SP-API, sales/order synchronization, inventory movements, purchasing, or supplier commitments.
+- Public product-page snapshots, content/image-rights confirmation, public rendering, URL access checks, Amazon Seller Central preparation approval, and manual submission/decision history are implemented in code. The required `20261210002000_commerce_public_pages_and_pricing.sql` migration is not applied; read-only probes returned 404 for its public-page and pricing tables. The deployed HTTPS origin variable `COMMERCE_PUBLIC_SITE_URL` is also not configured.
+- Retail-price observations default to unverified and require owner confirmation of the source and product match. Supplier qualification is an owner-reviewed checklist, not independent certification. Quote comparisons use only verified, unexpired quotes from qualified suppliers and compare within matching currencies; they do not allocate freight or convert currencies.
+- The user workflow for recording actual sales, returns, costs, or feedback is intentionally not implemented. Editable collection promotion, Amazon SP-API, sales/order synchronization, inventory movements, purchasing, and supplier commitments are also not implemented.
 
-These remain unimplemented capabilities, not active integrations or workflows. SMTP delivery uses Commerce-prefixed variables and is not active until explicitly configured.
+SMTP delivery uses Commerce-prefixed variables and is not active until explicitly configured; SMTP was not tested.
 
 ## Configuration and setup
 
-The web app uses `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (with the supported anon-key fallback). Research requires `GROQ_API_KEY`, `TAVILY_API_KEY` (or optional SearXNG), `COMMERCE_RESEARCH_WORKER_CONFIGURED=true`, and a separate worker process with `COMMERCE_SUPABASE_SERVICE_ROLE_KEY`. Apply migrations in timestamp order, including `20261210000500_commerce_decision_engine.sql`, `20261210001000_commerce_research_provider_cache.sql`, and `20261210001500_commerce_weekly_reports.sql`, to the dedicated Supabase project; never expose service-role or SMTP credentials to the browser. SMTP delivery additionally requires the Commerce-prefixed SMTP variables in the local setup guide. See [README.md](README.md) for setup.
+The web app uses `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (with the supported anon-key fallback). Research requires `GROQ_API_KEY`, `TAVILY_API_KEY` (or optional SearXNG), either `COMMERCE_RESEARCH_WORKER_CONFIGURED=true` or `COMMERCE_RESEARCH_WORKER_ENABLED=true`, and a separate worker process with `COMMERCE_SUPABASE_SERVICE_ROLE_KEY`. Apply migrations in timestamp order, including `20261210000500_commerce_decision_engine.sql`, `20261210001000_commerce_research_provider_cache.sql`, `20261210001500_commerce_weekly_reports.sql`, and `20261210002000_commerce_public_pages_and_pricing.sql`, to the dedicated Supabase project; never expose service-role or SMTP credentials to the browser. Public product pages and Amazon preparation also require `COMMERCE_PUBLIC_SITE_URL` to be set to the deployed HTTPS origin. SMTP delivery additionally requires the Commerce-prefixed SMTP variables in the local setup guide. See [README.md](README.md) for setup.
 
 ## Validation
 
-- Passed in this continuation: all 22 web tests, web TypeScript type-check, ESLint on changed application files, Prettier on changed source/docs files, and `git diff --check`.
-- A prior validation pass confirmed production build and local login-page startup; those checks were not rerun after the latest UI changes.
+- Passed in this continuation: web TypeScript type-check; 12 focused tests covering public-product helpers, opportunity scoring, and research readiness/provider behavior; ESLint on changed application files; Prettier on changed source/docs; and `git diff --check`.
+- Production build and local login-page startup were not rerun after the latest UI changes.
 - A real Groq structured-JSON probe passed in a prior pass; no customer data was sent.
-- Read-only authenticated schema probes returned HTTP 200 for selected existing catalogue, research, and decision-engine tables, and 404 for the new cache and reports tables. No live writes were made. The Supabase CLI/project link and database password/access token are unavailable, so those migrations could not be applied from this workspace.
-- Live Tavily and worker execution remain unverified until the Commerce-owned Tavily credential and required migrations are available, the worker is enabled, and its process is started. SearXNG is an optional alternative, not a worker prerequisite.
+- Read-only authenticated schema probes confirmed the public-page, Amazon, retailer-price, and supplier-qualification tables are still absent. The worker's cache/report startup checks passed; no live data was written by schema probes. The migration remains unapplied because this workspace has no SQL migration execution access.
+- Live Tavily authentication and worker startup are verified; end-to-end processing of a queued research job is not. SearXNG is an optional alternative, not a worker prerequisite.

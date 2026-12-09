@@ -485,6 +485,19 @@
   width: 100%;
   padding: 9px 10px;
 }
+.commerce-form input[type='checkbox'] {
+  width: 16px;
+  min-height: 16px;
+  margin: 2px 0 0;
+  padding: 0;
+  accent-color: var(--commerce-green);
+}
+.commerce-form label:has(input[type='checkbox']) {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  line-height: 1.5;
+}
 .commerce-form select {
   min-height: 40px;
   border: 1px solid #dde3e8;
@@ -697,6 +710,46 @@
 }
 .commerce-offer small {
   text-transform: capitalize;
+}
+.commerce-comparison {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--commerce-line);
+  border-radius: 10px;
+  background: #fff;
+}
+.commerce-comparison h3,
+.commerce-comparison strong {
+  margin: 0;
+  font-size: 10px;
+}
+.commerce-comparison p,
+.commerce-comparison small {
+  margin: 5px 0;
+  color: var(--commerce-muted);
+  font-size: 9px;
+  line-height: 1.5;
+}
+.commerce-public-workflows {
+  overflow: hidden;
+}
+.commerce-public-workflows .public-product-page {
+  max-width: none;
+  margin: 12px 0 0;
+  padding: 20px;
+  border: 1px solid var(--commerce-line);
+}
+.commerce-public-workflows .public-product-layout {
+  gap: 20px;
+  padding-top: 20px;
+}
+.commerce-public-workflows .public-product-image {
+  min-height: 180px;
+}
+.commerce-public-workflows .public-product-copy h1 {
+  font-size: clamp(24px, 3vw, 40px);
 }
 
 .commerce-approval-table,

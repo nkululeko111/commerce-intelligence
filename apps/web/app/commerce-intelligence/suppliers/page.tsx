@@ -75,17 +75,6 @@ function SupplierFields({ supplier }: { supplier?: SupplierFormRecord }) {
         />
       </label>
       <label>
-        Verification status
-        <select
-          defaultValue={supplier?.reliability_status ?? 'unverified'}
-          name="reliability_status"
-        >
-          <option value="unverified">Unverified</option>
-          <option value="verified">Verified</option>
-          <option value="review_required">Review required</option>
-        </select>
-      </label>
-      <label>
         Notes
         <textarea defaultValue={supplier?.notes ?? ''} maxLength={4000} name="notes" />
       </label>
@@ -96,7 +85,7 @@ function SupplierFields({ supplier }: { supplier?: SupplierFormRecord }) {
 export default async function SuppliersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ saved?: string; review?: string }>;
+  searchParams: Promise<{ saved?: string; review?: string; qualification?: string }>;
 }) {
   const params = await searchParams;
   const supabase = await createServerSupabaseClient();
@@ -106,6 +95,7 @@ export default async function SuppliersPage({
     { data: suppliers, error: supplierError },
     { data: products, error: productError },
     { data: offers, error: offerError },
+    { data: qualificationReviews, error: qualificationSchemaError },
     { error: schemaError },
     { error: reviewSchemaError },
   ] = await Promise.all([
@@ -115,6 +105,11 @@ export default async function SuppliersPage({
       .from('commerce_supplier_offers')
       .select('*, commerce_products(name)')
       .order('quoted_at', { ascending: false })
+      .limit(300),
+    supabase
+      .from('commerce_supplier_qualification_reviews')
+      .select('*')
+      .order('reviewed_at', { ascending: false })
       .limit(300),
     supabase
       .from('commerce_suppliers')
@@ -169,6 +164,13 @@ export default async function SuppliersPage({
             Supplier quote review saved to the verification history.
           </div>
         )}
+        {params.qualification && (
+          <div className="commerce-alert commerce-success" role="status">
+            {params.qualification === 'qualified'
+              ? 'Supplier qualification checklist completed. This is an owner review, not independent certification.'
+              : 'Supplier review saved; qualification remains incomplete.'}
+          </div>
+        )}
         {!foundationReady && (
           <div className="commerce-alert" role="status">
             {foundationMissing
@@ -208,6 +210,27 @@ export default async function SuppliersPage({
                       Website ↗
                     </a>
                   )}
+                  {qualificationSchemaError ? (
+                    <p className="commerce-form-note">
+                      Apply migration 20261210002000_commerce_public_pages_and_pricing.sql to store
+                      supplier qualification history.
+                    </p>
+                  ) : (
+                    <>
+                      {qualificationReviews
+                        ?.filter((review) => review.supplier_id === supplier.id)
+                        .slice(0, 1)
+                        .map((review) => (
+                          <div className="commerce-form-note" key={review.id}>
+                            Latest owner qualification: {review.result.replaceAll('_', ' ')} ·{' '}
+                            {new Date(review.reviewed_at).toLocaleDateString('en-ZA')}.{' '}
+                            <a href={review.source_url} rel="noreferrer" target="_blank">
+                              Review source ↗
+                            </a>
+                          </div>
+                        ))}
+                    </>
+                  )}
                   {foundationReady && (
                     <>
                       <details className="supplier-record-editor">
@@ -222,6 +245,65 @@ export default async function SuppliersPage({
                             Save supplier changes
                           </button>
                         </form>
+                      </details>
+                      <details className="supplier-record-editor">
+                        <summary>Qualify supplier</summary>
+                        {qualificationSchemaError ? (
+                          <p>
+                            Apply the public pages and pricing migration before qualifying
+                            suppliers.
+                          </p>
+                        ) : (
+                          <form
+                            action="/api/commerce-intelligence/supplier-qualifications"
+                            className="commerce-form commerce-form-layout"
+                            method="post"
+                          >
+                            <input name="supplierId" type="hidden" value={supplier.id} />
+                            <label>
+                              Qualification evidence URL
+                              <input
+                                defaultValue={supplier.website ?? ''}
+                                maxLength={2000}
+                                name="sourceUrl"
+                                required
+                                type="url"
+                              />
+                            </label>
+                            <label>
+                              <input name="identityConfirmed" type="checkbox" />
+                              Company identity checked against the source
+                            </label>
+                            <label>
+                              <input name="contactConfirmed" type="checkbox" />
+                              Contact details checked
+                            </label>
+                            <label>
+                              <input name="productCapabilityConfirmed" type="checkbox" />
+                              Product capability checked for the intended category
+                            </label>
+                            <label>
+                              <input name="certificationsReviewed" type="checkbox" />
+                              Relevant certifications reviewed (including confirming none are
+                              required)
+                            </label>
+                            <label>
+                              <input name="paymentTermsReviewed" type="checkbox" />
+                              Payment and commercial terms reviewed
+                            </label>
+                            <label>
+                              Review note
+                              <textarea maxLength={1000} name="note" required />
+                            </label>
+                            <p className="commerce-form-note">
+                              All five checks are required for an owner-marked qualification. The
+                              review does not independently certify the supplier.
+                            </p>
+                            <button className="commerce-primary" type="submit">
+                              Save qualification review
+                            </button>
+                          </form>
+                        )}
                       </details>
                       <details className="supplier-record-editor">
                         <summary>Record supplier quote</summary>
@@ -305,6 +387,18 @@ export default async function SuppliersPage({
                             {offer.verification_status} ·{' '}
                             {new Date(offer.quoted_at).toLocaleDateString('en-ZA')}
                           </small>
+                          {offer.shipping_cost != null && (
+                            <small>
+                              Freight recorded separately: {offer.currency}{' '}
+                              {Number(offer.shipping_cost).toFixed(2)}
+                            </small>
+                          )}
+                          {offer.quote_valid_until && (
+                            <small>
+                              Valid through{' '}
+                              {new Date(offer.quote_valid_until).toLocaleDateString('en-ZA')}
+                            </small>
+                          )}
                           {reviewSchemaError ? (
                             <small>
                               Apply the commerce decision-engine migration to review supplier

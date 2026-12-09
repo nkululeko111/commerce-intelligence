@@ -91,7 +91,7 @@ This starts the Commerce Intelligence web application only. To run the persisten
 
 ## Commerce workspace
 
-The authenticated workspace is under `apps/web/app/commerce-intelligence/`. It includes product discovery, catalog search and filtering, product details, manual product and supplier records, supplier quote history, research job and agent execution history, source evidence review, financial scenarios, opportunity assessment, and saved scheduled research reports with delivery status. Research findings remain unverified until an owner reviews the retrieved source page. End-to-end public product pages, Amazon submissions, and stored performance-feedback workflows are not implemented.
+The authenticated workspace is under `apps/web/app/commerce-intelligence/`. It includes product discovery, catalog search and filtering, product details, manual product and supplier records, supplier quote history, research job and agent execution history, source evidence review, financial scenarios, opportunity assessment, and saved scheduled research reports with delivery status. Research findings remain unverified until an owner reviews the retrieved source page. Public product pages and manual Amazon Seller Central URL-listing status tracking are implemented behind the `20261210002000_commerce_public_pages_and_pricing.sql` migration and a configured public HTTPS origin. Retailer prices and supplier qualifications require owner verification; the performance-feedback entry workflow is not implemented.
 
 The `/commerce` URL redirects to `/commerce-intelligence`.
 

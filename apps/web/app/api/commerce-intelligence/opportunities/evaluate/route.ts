@@ -4,8 +4,7 @@ import { createServerSupabaseClient } from '@/lib/supabase/server';
 
 type JsonRecord = Record<string, unknown>;
 
-const uuidPattern =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const competitionPressures = new Set(['low', 'moderate', 'high', 'unknown']);
 
 function isRecord(value: unknown): value is JsonRecord {
@@ -29,9 +28,7 @@ function missingSchema(error: { code?: string; message?: string }) {
 
 function readExpectedEconomics(scenarios: unknown) {
   if (!Array.isArray(scenarios)) return null;
-  const expected = scenarios.find(
-    (scenario) => isRecord(scenario) && scenario.name === 'expected',
-  );
+  const expected = scenarios.find((scenario) => isRecord(scenario) && scenario.name === 'expected');
   if (!isRecord(expected) || !isRecord(expected.economics)) return null;
   const profit = expected.economics.contributionProfitZar;
   const margin = expected.economics.contributionMargin;
@@ -76,13 +73,19 @@ export async function POST(request: Request) {
       };
     }
   } catch {
-    return NextResponse.json({ error: 'Request must contain valid JSON or form data.' }, { status: 400 });
+    return NextResponse.json(
+      { error: 'Request must contain valid JSON or form data.' },
+      { status: 400 },
+    );
   }
   if (!isRecord(body) || typeof body.productId !== 'string' || !uuidPattern.test(body.productId)) {
     return NextResponse.json({ error: 'A valid productId is required.' }, { status: 400 });
   }
   if (body.seasonStartDate !== undefined && !validDate(body.seasonStartDate)) {
-    return NextResponse.json({ error: 'seasonStartDate must use YYYY-MM-DD format.' }, { status: 400 });
+    return NextResponse.json(
+      { error: 'seasonStartDate must use YYYY-MM-DD format.' },
+      { status: 400 },
+    );
   }
   const competitionPressure =
     body.competitionPressure === undefined ? 'unknown' : body.competitionPressure;
@@ -94,7 +97,10 @@ export async function POST(request: Request) {
     (competitionPressure !== 'unknown' && competitionReviewNote.length < 10)
   ) {
     return NextResponse.json(
-      { error: 'Provide a valid owner-reviewed competition pressure and a note of at least 10 characters.' },
+      {
+        error:
+          'Provide a valid owner-reviewed competition pressure and a note of at least 10 characters.',
+      },
       { status: 400 },
     );
   }
@@ -112,22 +118,42 @@ export async function POST(request: Request) {
   const [
     { data: evidence, error: evidenceError },
     { data: scenario, error: scenarioError },
+    { data: supplierOffers, error: supplierOffersError },
+    { data: retailPriceRows, error: retailPriceError },
   ] = await Promise.all([
     supabase
       .from('commerce_research_evidence')
-      .select('id,evidence_type,confidence,verification_status,job_id')
+      .select('id,evidence_type,confidence,verification_status,observed_at,job_id')
       .eq('product_id', product.id)
       .eq('owner_id', user.id)
       .order('observed_at', { ascending: false })
       .limit(250),
     supabase
       .from('commerce_financial_scenarios')
-      .select('id,quote_verification_status,scenarios')
+      .select('id,supplier_offer_id,quote_verification_status,scenarios')
       .eq('product_id', product.id)
       .eq('owner_id', user.id)
       .order('calculated_at', { ascending: false })
       .limit(1)
       .maybeSingle(),
+    supabase
+      .from('commerce_supplier_offers')
+      .select(
+        'id,verification_status,source_url,quote_valid_until,commerce_suppliers(reliability_status)',
+      )
+      .eq('product_id', product.id)
+      .eq('owner_id', user.id)
+      .order('quoted_at', { ascending: false })
+      .limit(100),
+    supabase
+      .from('commerce_retail_price_observations')
+      .select(
+        'id,retailer_name,source_url,currency,price,observed_at,verification_status,product_match_confirmed',
+      )
+      .eq('product_id', product.id)
+      .eq('owner_id', user.id)
+      .order('observed_at', { ascending: false })
+      .limit(100),
   ]);
   const schemaError = evidenceError || scenarioError;
   if (schemaError) {
@@ -140,21 +166,67 @@ export async function POST(request: Request) {
       { status: missingSchema(schemaError) ? 409 : 503 },
     );
   }
+  if (
+    (supplierOffersError && !missingSchema(supplierOffersError)) ||
+    (retailPriceError && !missingSchema(retailPriceError))
+  ) {
+    return NextResponse.json(
+      { error: 'Supplier quote or retailer-price records could not be loaded.' },
+      { status: 503 },
+    );
+  }
 
   const financial = scenario ? readExpectedEconomics(scenario.scenarios) : null;
+  const today = new Date().toISOString().slice(0, 10);
+  const linkedVerifiedQuote = (supplierOffers || []).find((offer) => {
+    const supplier = Array.isArray(offer.commerce_suppliers)
+      ? offer.commerce_suppliers[0]
+      : offer.commerce_suppliers;
+    return (
+      offer.id === scenario?.supplier_offer_id &&
+      offer.verification_status === 'verified' &&
+      Boolean(offer.source_url) &&
+      Boolean(offer.quote_valid_until) &&
+      offer.quote_valid_until >= today &&
+      supplier?.reliability_status === 'qualified'
+    );
+  });
+  const recentVerifiedRetailPrices = (retailPriceRows || [])
+    .filter((observation) => {
+      const ageDays =
+        (Date.now() - new Date(observation.observed_at).getTime()) / (1000 * 60 * 60 * 24);
+      return (
+        observation.verification_status === 'verified' &&
+        observation.product_match_confirmed &&
+        ageDays >= 0 &&
+        ageDays <= 30
+      );
+    })
+    .map((observation) => ({
+      id: observation.id,
+      retailerName: observation.retailer_name,
+      sourceUrl: observation.source_url,
+      currency: observation.currency,
+      price: Number(observation.price),
+      observedAt: observation.observed_at,
+    }));
   const score = scoreOpportunity({
     evidence: (evidence || []).map((item) => ({
       id: item.id,
       evidenceType: item.evidence_type,
       confidence: item.confidence === null ? null : Number(item.confidence),
       verificationStatus: item.verification_status,
+      observedAt: item.observed_at,
     })),
-    hasVerifiedSupplierQuote: scenario?.quote_verification_status === 'verified',
+    verifiedRetailPriceObservations: recentVerifiedRetailPrices,
+    hasVerifiedSupplierQuote:
+      scenario?.quote_verification_status === 'verified' && Boolean(linkedVerifiedQuote),
     contributionMargin: financial?.margin ?? null,
     contributionProfitZar: financial?.profit ?? null,
     competitionPressure,
     competitionReviewNote,
     seasonStartDate: typeof body.seasonStartDate === 'string' ? body.seasonStartDate : null,
+    today,
   });
   const latestEvidenceWithJob = (evidence || []).find((item) => item.job_id);
   const { data: assessmentId, error: saveError } = await supabase.rpc(

@@ -1,6 +1,25 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { analyzeCommerceSources, runCommerceResearch } from './research.ts';
+import {
+  analyzeCommerceSources,
+  getResearchProviderReadiness,
+  runCommerceResearch,
+} from './research.ts';
+
+test('accepts the configured commerce worker enabled flag as a readiness alias', () => {
+  const previousEnabled = process.env.COMMERCE_RESEARCH_WORKER_ENABLED;
+  const previousConfigured = process.env.COMMERCE_RESEARCH_WORKER_CONFIGURED;
+  process.env.COMMERCE_RESEARCH_WORKER_ENABLED = 'true';
+  delete process.env.COMMERCE_RESEARCH_WORKER_CONFIGURED;
+  try {
+    assert.equal(getResearchProviderReadiness().workerConfigured, true);
+  } finally {
+    if (previousEnabled === undefined) delete process.env.COMMERCE_RESEARCH_WORKER_ENABLED;
+    else process.env.COMMERCE_RESEARCH_WORKER_ENABLED = previousEnabled;
+    if (previousConfigured === undefined) delete process.env.COMMERCE_RESEARCH_WORKER_CONFIGURED;
+    else process.env.COMMERCE_RESEARCH_WORKER_CONFIGURED = previousConfigured;
+  }
+});
 
 test('specialist analysis receives prior findings and only retains source-indexed claims', async () => {
   const originalFetch = globalThis.fetch;

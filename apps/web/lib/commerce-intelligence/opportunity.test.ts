@@ -26,6 +26,7 @@ const evidence = [
     evidenceType: 'retail_price',
     confidence: 80,
     verificationStatus: 'verified',
+    observedAt: '2026-12-10T10:00:00.000Z',
   },
   {
     id: 'supplier',
@@ -41,12 +42,52 @@ test('requires verified sourcing, market evidence and positive margin to recomme
     hasVerifiedSupplierQuote: true,
     contributionMargin: 0.25,
     contributionProfitZar: 150,
+    today: '2026-12-10',
     competitionPressure: 'low',
     competitionReviewNote: 'Direct competitors are limited in the researched category.',
   });
   assert.equal(result.recommendation, 'launch_first');
   assert.equal(result.evidenceIds.length, 5);
   assert.ok(result.score >= 65);
+});
+
+test('scores recent verified retailer observations and ignores stale retailer prices', () => {
+  const recent = scoreOpportunity({
+    evidence: evidence.filter((item) => item.evidenceType !== 'retail_price'),
+    verifiedRetailPriceObservations: [
+      {
+        id: 'price-1',
+        retailerName: 'Retailer',
+        sourceUrl: 'https://retailer.example/product',
+        currency: 'ZAR',
+        price: 250,
+        observedAt: '2026-12-10T10:00:00.000Z',
+      },
+    ],
+    hasVerifiedSupplierQuote: true,
+    contributionMargin: 0.25,
+    contributionProfitZar: 150,
+    competitionPressure: 'low',
+    competitionReviewNote: 'Direct competitors are limited in the researched category.',
+    today: '2026-12-10',
+  });
+  assert.equal(recent.recommendation, 'launch_first');
+  assert.ok(recent.rationale.some((item) => item.includes('retailer.example/product')));
+
+  const stale = scoreOpportunity({
+    evidence: evidence.map((item) =>
+      item.evidenceType === 'retail_price'
+        ? { ...item, observedAt: '2026-10-01T10:00:00.000Z' }
+        : item,
+    ),
+    hasVerifiedSupplierQuote: true,
+    contributionMargin: 0.25,
+    contributionProfitZar: 150,
+    competitionPressure: 'low',
+    competitionReviewNote: 'Direct competitors are limited in the researched category.',
+    today: '2026-12-10',
+  });
+  assert.notEqual(stale.recommendation, 'launch_first');
 });
 
 test('does not turn unverified or incomplete evidence into a launch recommendation', () => {
@@ -57,7 +98,7 @@ test('does not turn unverified or incomplete evidence into a launch recommendati
     contributionProfitZar: 200,
   });
   assert.notEqual(result.recommendation, 'launch_first');
-  assert.ok(result.rationale.some((item) => item.includes('verified supplier quote')));
+  assert.ok(result.rationale.some((item) => item.includes('owner-qualified supplier')));
   assert.ok(result.rationale.some((item) => item.includes('competition pressure')));
 });
 

@@ -1,8 +1,15 @@
 import Link from 'next/link';
 import Image from 'next/image';
+import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import CommerceSidebar from '@/components/commerce-sidebar';
+import PublicProductPage from '@/components/public-product-page';
 import { isMissingSchemaColumn } from '@/lib/commerce-schema';
+import {
+  getProductPageReadiness,
+  getPublicProductPageUrl,
+  type PublicProductPageData,
+} from '@/lib/commerce-intelligence/public-product';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 
 type ScenarioView = {
@@ -36,7 +43,14 @@ export default async function ProductDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ saved?: string; financial?: string; opportunity?: string }>;
+  searchParams: Promise<{
+    saved?: string;
+    financial?: string;
+    opportunity?: string;
+    publicPage?: string;
+    amazon?: string;
+    retail?: string;
+  }>;
 }) {
   const { id } = await params;
   const query = await searchParams;
@@ -50,6 +64,10 @@ export default async function ProductDetailPage({
     { error: schemaError },
     { data: scenarios, error: scenariosError },
     { data: assessments, error: assessmentsError },
+    { data: publicPage, error: publicPageError },
+    { data: amazonSubmission, error: amazonSubmissionError },
+    { data: retailerPrices, error: retailerPricesError },
+    { data: listingApproval, error: listingApprovalError },
   ] = await Promise.all([
     supabase.from('commerce_products').select('*').eq('id', id).single(),
     supabase
@@ -65,7 +83,7 @@ export default async function ProductDetailPage({
       .limit(1),
     supabase
       .from('commerce_supplier_offers')
-      .select('*')
+      .select('*, commerce_suppliers(name,country,reliability_status)')
       .eq('product_id', id)
       .order('quoted_at', { ascending: false }),
     supabase
@@ -87,6 +105,30 @@ export default async function ProductDetailPage({
       .eq('product_id', id)
       .order('created_at', { ascending: false })
       .limit(1),
+    supabase
+      .from('commerce_product_pages')
+      .select('id,slug,is_published,public_access_url,public_access_checked_at,published_at')
+      .eq('product_id', id)
+      .maybeSingle(),
+    supabase
+      .from('commerce_amazon_listing_submissions')
+      .select('*')
+      .eq('product_id', id)
+      .maybeSingle(),
+    supabase
+      .from('commerce_retail_price_observations')
+      .select('*')
+      .eq('product_id', id)
+      .order('observed_at', { ascending: false })
+      .limit(100),
+    supabase
+      .from('commerce_approval_requests')
+      .select('id,status,decision_notes,created_at,decided_at')
+      .eq('product_id', id)
+      .eq('action_type', 'publish_listing')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
   ]);
   const foundationMissing = isMissingSchemaColumn(schemaError);
   if (!product) notFound();
@@ -96,12 +138,105 @@ export default async function ProductDetailPage({
   const scenarioViews: ScenarioView[] = Array.isArray(latestScenario?.scenarios)
     ? latestScenario.scenarios.filter(isScenarioView)
     : [];
-  const opportunityRationale: string[] =
-    Array.isArray(assessments?.[0]?.rationale)
-      ? assessments[0].rationale.filter((item: unknown): item is string => typeof item === 'string')
-      : [];
+  const opportunityRationale: string[] = Array.isArray(assessments?.[0]?.rationale)
+    ? assessments[0].rationale.filter((item: unknown): item is string => typeof item === 'string')
+    : [];
+  let amazonEvents: {
+    id: string;
+    previous_status: string | null;
+    new_status: string;
+    note: string;
+    seller_central_reference: string | null;
+    created_at: string;
+  }[] = [];
+  let amazonEventsError: { code?: string } | null = null;
+  if (amazonSubmission?.id) {
+    const result = await supabase
+      .from('commerce_amazon_listing_events')
+      .select('id,previous_status,new_status,note,seller_central_reference,created_at')
+      .eq('submission_id', amazonSubmission.id)
+      .order('created_at', { ascending: false });
+    amazonEvents = result.data ?? [];
+    amazonEventsError = result.error;
+  }
   const authorizedImage =
     product.image_url && product.image_rights_status === 'authorized' ? product.image_url : null;
+  const productPageMissing = getProductPageReadiness(product);
+  const quoteDate = new Date().toISOString().slice(0, 10);
+  const comparisonOffersByCurrency = new Map<string, typeof offers>();
+  for (const offer of offers ?? []) {
+    const supplier = Array.isArray(offer.commerce_suppliers)
+      ? offer.commerce_suppliers[0]
+      : offer.commerce_suppliers;
+    const validUntil = offer.quote_valid_until as string | null;
+    if (
+      offer.verification_status !== 'verified' ||
+      !offer.source_url ||
+      !validUntil ||
+      validUntil < quoteDate ||
+      supplier?.reliability_status !== 'qualified'
+    ) {
+      continue;
+    }
+    comparisonOffersByCurrency.set(offer.currency, [
+      ...(comparisonOffersByCurrency.get(offer.currency) ?? []),
+      offer,
+    ]);
+  }
+  const comparableRetailPrices = (retailerPrices ?? []).filter((observation) => {
+    const ageDays =
+      (Date.now() - new Date(observation.observed_at).getTime()) / (1000 * 60 * 60 * 24);
+    return (
+      observation.verification_status === 'verified' &&
+      observation.product_match_confirmed &&
+      ageDays >= 0 &&
+      ageDays <= 30
+    );
+  });
+  const previewProduct: PublicProductPageData = {
+    name: product.name,
+    description: product.description ?? '',
+    category: product.category ?? '',
+    market: product.market,
+    targetAudience: product.target_audience ?? null,
+    specifications:
+      product.specifications && typeof product.specifications === 'object'
+        ? product.specifications
+        : {},
+    variants: Array.isArray(product.variants) ? product.variants : [],
+    sellingPriceZar: Number(product.selling_price_zar) || 0,
+    imageUrl: authorizedImage ?? '',
+  };
+  const requestHeaders = await headers();
+  const requestProtocol = (requestHeaders.get('x-forwarded-proto') ?? 'https').split(',')[0].trim();
+  const requestHost = (requestHeaders.get('x-forwarded-host') ?? requestHeaders.get('host') ?? '')
+    .split(',')[0]
+    .trim();
+  let publicProductUrl: string | null = null;
+  let publicProductUrlError = false;
+  if (publicPage?.slug && requestHost) {
+    try {
+      publicProductUrl = getPublicProductPageUrl(
+        publicPage.slug,
+        `${requestProtocol}://${requestHost}`,
+      );
+    } catch {
+      publicProductUrlError = true;
+    }
+  }
+  const hasCurrentListingApproval = Boolean(
+    publicPage?.published_at &&
+    listingApproval?.status === 'approved' &&
+    listingApproval.decided_at &&
+    new Date(listingApproval.decided_at).getTime() >= new Date(publicPage.published_at).getTime(),
+  );
+  const hasCurrentPublicAccess = Boolean(
+    publicProductUrl &&
+    publicPage?.public_access_url === publicProductUrl &&
+    publicPage.public_access_checked_at &&
+    Date.now() - new Date(publicPage.public_access_checked_at).getTime() >= 0 &&
+    Date.now() - new Date(publicPage.public_access_checked_at).getTime() <= 24 * 60 * 60 * 1000,
+  );
   return (
     <main className="commerce-shell discovery-shell">
       <CommerceSidebar active="search" />
@@ -123,6 +258,17 @@ export default async function ProductDetailPage({
         {query.opportunity === 'assessed' && (
           <div className="commerce-alert commerce-success" role="status">
             Evidence-based opportunity assessment was saved.
+          </div>
+        )}
+        {query.amazon && (
+          <div className="commerce-alert commerce-success" role="status">
+            {query.amazon === 'approval_requested'
+              ? 'Listing-preparation approval request saved.'
+              : query.amazon === 'approval_pending'
+                ? 'Listing-preparation approval is already pending.'
+                : query.amazon === 'approval_approved'
+                  ? 'Listing-preparation approval is already recorded.'
+                  : `Amazon Seller Central status recorded: ${query.amazon.replaceAll('_', ' ')}.`}
           </div>
         )}
         <div className="commerce-detail-grid">
@@ -358,6 +504,396 @@ export default async function ProductDetailPage({
                 </form>
               </details>
             </section>
+            <section className="commerce-panel commerce-public-workflows">
+              <div className="commerce-panel-heading">
+                <div>
+                  <p>PUBLIC PRODUCT PAGE</p>
+                  <h2>Preview and publish</h2>
+                </div>
+              </div>
+              {query.publicPage === 'published' && (
+                <div className="commerce-alert commerce-success" role="status">
+                  Public product page published.
+                </div>
+              )}
+              {query.publicPage === 'unpublished' && (
+                <div className="commerce-alert commerce-success" role="status">
+                  Public product page unpublished.
+                </div>
+              )}
+              {query.publicPage === 'access_checked' && (
+                <div className="commerce-alert commerce-success" role="status">
+                  Public page returned HTTP 200 and the check was saved.
+                </div>
+              )}
+              {publicPageError ? (
+                <div className="commerce-alert" role="status">
+                  Apply migration 20261210002000_commerce_public_pages_and_pricing.sql to enable
+                  public product pages.
+                </div>
+              ) : (
+                <>
+                  <details className="commerce-product-editor">
+                    <summary>Owner-only product-page preview</summary>
+                    <p className="commerce-form-note">
+                      This preview uses the saved product record. Republish after editing to update
+                      the public snapshot.
+                    </p>
+                    <PublicProductPage product={previewProduct} />
+                  </details>
+                  {publicPage?.is_published && publicProductUrl && (
+                    <p className="commerce-form-note">
+                      Public URL:{' '}
+                      <a href={publicProductUrl} rel="noreferrer" target="_blank">
+                        {publicProductUrl}
+                      </a>
+                    </p>
+                  )}
+                  {publicProductUrlError && (
+                    <p className="commerce-form-note">
+                      The public site URL configuration is invalid; correct it before sharing this
+                      page.
+                    </p>
+                  )}
+                  {publicPage?.is_published && (
+                    <div className="commerce-form-note">
+                      {publicPage.public_access_checked_at ? (
+                        <p>
+                          Public accessibility last confirmed{' '}
+                          {new Date(publicPage.public_access_checked_at).toLocaleString('en-ZA')}
+                          {publicPage.public_access_url ? ` · ${publicPage.public_access_url}` : ''}
+                        </p>
+                      ) : (
+                        <p>
+                          Public accessibility has not yet been confirmed from the deployed site.
+                        </p>
+                      )}
+                      <form action="/api/commerce-intelligence/public-pages" method="post">
+                        <input name="productId" type="hidden" value={product.id} />
+                        <input name="action" type="hidden" value="verify_access" />
+                        <button className="commerce-secondary" type="submit">
+                          Check public accessibility
+                        </button>
+                      </form>
+                    </div>
+                  )}
+                  {productPageMissing.length > 0 && (
+                    <p className="commerce-form-note">
+                      Missing before publication: {productPageMissing.join(', ')}.
+                    </p>
+                  )}
+                  <form
+                    action="/api/commerce-intelligence/public-pages"
+                    className="commerce-form commerce-form-layout"
+                    method="post"
+                  >
+                    <input name="productId" type="hidden" value={product.id} />
+                    <input
+                      name="action"
+                      type="hidden"
+                      value={publicPage?.is_published ? 'unpublish' : 'publish'}
+                    />
+                    {!publicPage?.is_published && (
+                      <>
+                        <label>
+                          <input name="contentRightsConfirmed" required type="checkbox" />I confirm
+                          that Zar Horizon is authorized to publish this product content.
+                        </label>
+                        <label>
+                          <input name="imageRightsConfirmed" required type="checkbox" />I confirm
+                          that the product image is authorized for public use.
+                        </label>
+                      </>
+                    )}
+                    <button
+                      className="commerce-primary"
+                      disabled={
+                        Boolean(publicPageError) ||
+                        (!publicPage?.is_published && productPageMissing.length > 0)
+                      }
+                      type="submit"
+                    >
+                      {publicPage?.is_published
+                        ? 'Unpublish product page'
+                        : 'Publish public product page'}
+                    </button>
+                  </form>
+                </>
+              )}
+            </section>
+            <section className="commerce-panel commerce-public-workflows">
+              <div className="commerce-panel-heading">
+                <div>
+                  <p>AMAZON SELLER CENTRAL</p>
+                  <h2>URL-based listing preparation</h2>
+                </div>
+              </div>
+              <p className="commerce-form-note">
+                This workflow prepares a public URL for Seller Central and records owner-entered
+                submission outcomes. It does not connect to Amazon SP-API or submit listings
+                automatically.
+              </p>
+              {amazonSubmissionError || listingApprovalError ? (
+                <div className="commerce-alert" role="status">
+                  Apply migration 20261210002000_commerce_public_pages_and_pricing.sql to enable
+                  listing tracking.
+                </div>
+              ) : publicPage?.is_published ? (
+                <>
+                  {publicProductUrl && (
+                    <p className="commerce-form-note">
+                      Seller Central source URL:{' '}
+                      <a href={publicProductUrl} rel="noreferrer" target="_blank">
+                        {publicProductUrl}
+                      </a>
+                    </p>
+                  )}
+                  {!hasCurrentListingApproval ? (
+                    <>
+                      <p>
+                        Listing preparation requires an approved owner approval request
+                        (publish_listing).
+                        {listingApproval?.status === 'pending' && <> Current request: pending. </>}
+                      </p>
+                      <Link className="commerce-secondary" href="/commerce-intelligence/approvals">
+                        Review approval queue
+                      </Link>
+                      {listingApproval?.status !== 'pending' && (
+                        <form action="/api/commerce-intelligence/amazon-listings" method="post">
+                          <input name="productId" type="hidden" value={product.id} />
+                          <input name="action" type="hidden" value="request_approval" />
+                          <button className="commerce-primary" type="submit">
+                            Request listing-preparation approval
+                          </button>
+                        </form>
+                      )}
+                    </>
+                  ) : !hasCurrentPublicAccess ? (
+                    <p className="commerce-form-note">
+                      Run a fresh public-access check above before preparing the Seller Central URL.
+                    </p>
+                  ) : !amazonSubmission || amazonSubmission.status === 'rejected' ? (
+                    <form action="/api/commerce-intelligence/amazon-listings" method="post">
+                      <input name="productId" type="hidden" value={product.id} />
+                      <input name="action" type="hidden" value="prepared" />
+                      <button className="commerce-primary" type="submit">
+                        Prepare approved product for Seller Central
+                      </button>
+                    </form>
+                  ) : (
+                    <div className="commerce-form-note">
+                      Current listing status: <strong>{amazonSubmission.status}</strong>
+                      {amazonSubmission.seller_central_reference && (
+                        <span> · Reference: {amazonSubmission.seller_central_reference}</span>
+                      )}
+                    </div>
+                  )}
+                  {amazonSubmission?.status === 'prepared' && (
+                    <form
+                      action="/api/commerce-intelligence/amazon-listings"
+                      className="commerce-form commerce-form-layout"
+                      method="post"
+                    >
+                      <input name="productId" type="hidden" value={product.id} />
+                      <input name="action" type="hidden" value="submitted" />
+                      <label>
+                        Seller Central reference (optional)
+                        <input maxLength={240} name="reference" />
+                      </label>
+                      <label>
+                        Submission note
+                        <input maxLength={1000} name="note" />
+                      </label>
+                      <button className="commerce-primary" type="submit">
+                        Record Seller Central submission
+                      </button>
+                    </form>
+                  )}
+                  {amazonSubmission?.status === 'submitted' && (
+                    <div className="commerce-form commerce-form-layout">
+                      {(['approved', 'rejected'] as const).map((decision) => (
+                        <form
+                          action="/api/commerce-intelligence/amazon-listings"
+                          key={decision}
+                          method="post"
+                        >
+                          <input name="productId" type="hidden" value={product.id} />
+                          <input name="action" type="hidden" value={decision} />
+                          <label>
+                            {decision === 'approved' ? 'Approval note' : 'Rejection reason'}
+                            <input maxLength={1000} name="note" required />
+                          </label>
+                          <button className="commerce-secondary" type="submit">
+                            Record {decision}
+                          </button>
+                        </form>
+                      ))}
+                    </div>
+                  )}
+                  {amazonEventsError ? (
+                    <p className="commerce-form-note">
+                      Listing execution history could not be loaded.
+                    </p>
+                  ) : amazonEvents.length > 0 ? (
+                    <div className="commerce-evidence">
+                      {amazonEvents.map((event) => (
+                        <article key={event.id}>
+                          <strong>{event.new_status}</strong>
+                          <small>
+                            {new Date(event.created_at).toLocaleString('en-ZA')}
+                            {event.seller_central_reference
+                              ? ` · ${event.seller_central_reference}`
+                              : ''}
+                          </small>
+                          <p>{event.note}</p>
+                        </article>
+                      ))}
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                <p>
+                  Publish the authorized product page before preparing a Seller Central listing.
+                </p>
+              )}
+            </section>
+            <section className="commerce-panel commerce-public-workflows">
+              <div className="commerce-panel-heading">
+                <div>
+                  <p>RETAILER PRICE INTELLIGENCE</p>
+                  <h2>Source-linked price history</h2>
+                </div>
+              </div>
+              {query.retail === 'recorded' && (
+                <div className="commerce-alert commerce-success" role="status">
+                  Retailer price recorded as unverified. Review the source and product match before
+                  comparison.
+                </div>
+              )}
+              {query.retail === 'reviewed' && (
+                <div className="commerce-alert commerce-success" role="status">
+                  Retailer price review saved to the verification history.
+                </div>
+              )}
+              {retailerPricesError ? (
+                <div className="commerce-alert" role="status">
+                  Apply migration 20261210002000_commerce_public_pages_and_pricing.sql to record
+                  retailer prices.
+                </div>
+              ) : (
+                <>
+                  <form
+                    action="/api/commerce-intelligence/retail-price-observations"
+                    className="commerce-form commerce-form-layout"
+                    method="post"
+                  >
+                    <input name="productId" type="hidden" value={product.id} />
+                    <label>
+                      Retailer
+                      <input maxLength={240} name="retailerName" required />
+                    </label>
+                    <label>
+                      Public source URL
+                      <input maxLength={2000} name="sourceUrl" required type="url" />
+                    </label>
+                    <label>
+                      Observed price
+                      <input min="0.01" name="price" required step="0.01" type="number" />
+                    </label>
+                    <label>
+                      Currency
+                      <input defaultValue="ZAR" maxLength={3} name="currency" required />
+                    </label>
+                    <label>
+                      Availability shown
+                      <input maxLength={240} name="availability" />
+                    </label>
+                    <p className="commerce-form-note">
+                      Prices are saved as unverified at entry. Verification requires an owner review
+                      of the public page and exact product match.
+                    </p>
+                    <button className="commerce-primary" type="submit">
+                      Record retailer observation
+                    </button>
+                  </form>
+                  {comparableRetailPrices.length > 0 && (
+                    <section className="commerce-comparison">
+                      <h3>Comparable verified observations · last 30 days</h3>
+                      {[...new Set(comparableRetailPrices.map((item) => item.currency))].map(
+                        (currency) => {
+                          const prices = comparableRetailPrices
+                            .filter((item) => item.currency === currency)
+                            .sort((left, right) => Number(left.price) - Number(right.price));
+                          return (
+                            <p key={currency}>
+                              {currency} {Number(prices[0].price).toFixed(2)} lowest observed ·{' '}
+                              {prices.length} verified retailer{prices.length === 1 ? '' : 's'} · no
+                              currency conversion applied
+                            </p>
+                          );
+                        },
+                      )}
+                    </section>
+                  )}
+                  <div className="commerce-evidence">
+                    {(retailerPrices ?? []).map((observation) => (
+                      <article key={observation.id}>
+                        <div>
+                          <strong>
+                            {observation.retailer_name} · {observation.currency}{' '}
+                            {Number(observation.price).toFixed(2)}
+                          </strong>
+                          <small>
+                            {observation.verification_status} ·{' '}
+                            {new Date(observation.observed_at).toLocaleString('en-ZA')}
+                            {observation.availability ? ` · ${observation.availability}` : ''}
+                          </small>
+                        </div>
+                        <a href={observation.source_url} rel="noreferrer" target="_blank">
+                          Source ↗
+                        </a>
+                        <details className="supplier-record-editor">
+                          <summary>Review observation</summary>
+                          <form
+                            action="/api/commerce-intelligence/retail-price-observations"
+                            className="commerce-inline-review"
+                            method="post"
+                          >
+                            <input name="action" type="hidden" value="review" />
+                            <input name="productId" type="hidden" value={product.id} />
+                            <input name="observationId" type="hidden" value={observation.id} />
+                            <label>
+                              <input
+                                defaultChecked={observation.product_match_confirmed}
+                                name="productMatchConfirmed"
+                                type="checkbox"
+                              />
+                              I confirmed this source page matches the exact product and variation.
+                            </label>
+                            <select
+                              defaultValue={observation.verification_status}
+                              name="status"
+                              aria-label="Retail price review status"
+                            >
+                              <option value="verified">Mark verified</option>
+                              <option value="review_required">Needs further review</option>
+                              <option value="unverified">Keep unverified</option>
+                            </select>
+                            <label>
+                              Review note
+                              <input maxLength={1000} name="note" required />
+                            </label>
+                            <button className="commerce-secondary" type="submit">
+                              Save price review
+                            </button>
+                          </form>
+                        </details>
+                      </article>
+                    ))}
+                  </div>
+                </>
+              )}
+            </section>
             <section className="commerce-panel">
               <div className="commerce-panel-heading">
                 <div>
@@ -475,21 +1011,11 @@ export default async function ProductDetailPage({
                   </label>
                   <label>
                     Quoted shipping allocation units (optional)
-                    <input
-                      min="1"
-                      name="shippingAllocationUnits"
-                      step="1"
-                      type="number"
-                    />
+                    <input min="1" name="shippingAllocationUnits" step="1" type="number" />
                   </label>
                   <label>
                     International shipping per unit (ZAR, if not using quote freight)
-                    <input
-                      min="0"
-                      name="internationalShippingZar"
-                      step="0.01"
-                      type="number"
-                    />
+                    <input min="0" name="internationalShippingZar" step="0.01" type="number" />
                   </label>
                   <label>
                     Insurance per unit (ZAR)
@@ -614,8 +1140,8 @@ export default async function ProductDetailPage({
                   </label>
                   <p className="commerce-form-note">
                     Enter every cost and rate explicitly. Quote currency conversion is an owner
-                    supplied assumption; scenario adjustments are labelled planning assumptions.
-                    Use zero only where a cost or fee does not apply.
+                    supplied assumption; scenario adjustments are labelled planning assumptions. Use
+                    zero only where a cost or fee does not apply.
                   </p>
                   <button
                     className="commerce-primary"
@@ -672,8 +1198,9 @@ export default async function ProductDetailPage({
               </details>
               {latestScenario && (
                 <p className="commerce-form-note">
-                  Latest supplier-price status: {latestScenario.quote_verification_status}. Financial
-                  scenario saved {new Date(latestScenario.calculated_at).toLocaleString('en-ZA')}.
+                  Latest supplier-price status: {latestScenario.quote_verification_status}.
+                  Financial scenario saved{' '}
+                  {new Date(latestScenario.calculated_at).toLocaleString('en-ZA')}.
                 </p>
               )}
               {assessmentsError && (
@@ -688,8 +1215,8 @@ export default async function ProductDetailPage({
                     {Number(assessments[0].score).toFixed(0)}/100
                   </strong>
                   {opportunityRationale.map((item, index) => (
-                      <p key={`${index}-${item}`}>{item}</p>
-                    ))}
+                    <p key={`${index}-${item}`}>{item}</p>
+                  ))}
                 </div>
               )}
               {evidence?.length ? (
@@ -734,17 +1261,63 @@ export default async function ProductDetailPage({
               <div className="commerce-panel-heading">
                 <div>
                   <p>SUPPLIER OFFERS</p>
-                  <h2>Verified sourcing</h2>
+                  <h2>Quote history and comparison</h2>
                 </div>
               </div>
+              {comparisonOffersByCurrency.size > 0 ? (
+                <div className="commerce-comparison">
+                  <h3>Current owner-qualified suppliers</h3>
+                  {[...comparisonOffersByCurrency.entries()].map(([currency, currencyOffers]) => {
+                    const ranked = [...(currencyOffers ?? [])].sort(
+                      (left, right) => Number(left.unit_price) - Number(right.unit_price),
+                    );
+                    return (
+                      <div key={currency}>
+                        <strong>{currency} unit-price comparison</strong>
+                        {ranked.map((offer) => {
+                          const supplier = Array.isArray(offer.commerce_suppliers)
+                            ? offer.commerce_suppliers[0]
+                            : offer.commerce_suppliers;
+                          return (
+                            <p key={offer.id}>
+                              {supplier?.name || 'Supplier'} · {currency}{' '}
+                              {Number(offer.unit_price).toFixed(2)} · valid through{' '}
+                              {new Date(offer.quote_valid_until).toLocaleDateString('en-ZA')}
+                              {offer.shipping_cost == null
+                                ? ' · freight not recorded'
+                                : ` · freight separately ${currency} ${Number(offer.shipping_cost).toFixed(2)}`}
+                            </p>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+                  <small>
+                    Unit prices are compared only within the same currency; freight is not converted
+                    or allocated.
+                  </small>
+                </div>
+              ) : (
+                <p className="commerce-form-note">
+                  No current verified quotes from owner-qualified suppliers are comparable. Quotes
+                  without a validity date remain in history but are not treated as current.
+                </p>
+              )}
               {offers?.length ? (
                 offers.map((offer) => (
                   <div className="commerce-offer" key={offer.id}>
                     <strong>
-                      {offer.currency} {Number(offer.unit_price).toFixed(2)}
+                      {Array.isArray(offer.commerce_suppliers)
+                        ? offer.commerce_suppliers[0]?.name
+                        : offer.commerce_suppliers?.name || 'Supplier'}{' '}
+                      · {offer.currency} {Number(offer.unit_price).toFixed(2)}
                     </strong>
                     <small>
-                      {offer.verification_status} ·{' '}
+                      Quote {offer.verification_status} · Supplier{' '}
+                      {(Array.isArray(offer.commerce_suppliers)
+                        ? offer.commerce_suppliers[0]?.reliability_status
+                        : offer.commerce_suppliers?.reliability_status) || 'unqualified'}{' '}
+                      ·{' '}
                       {offer.lead_time_days == null
                         ? 'Lead time pending'
                         : `${offer.lead_time_days} days`}
