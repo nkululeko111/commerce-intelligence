@@ -1,0 +1,55 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-zar_horizon}
+      POSTGRES_USER: ${POSTGRES_USER:-zar_horizon}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - '127.0.0.1:5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    environment:
+      APP_ENV: development
+      BUSINESS_PARTNER_LOCAL_MODE: "true"
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-zar_horizon}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-zar_horizon}
+      BUSINESS_PARTNER_AI_API_KEY: ${BUSINESS_PARTNER_AI_API_KEY:-}
+      BUSINESS_PARTNER_AI_CHAT_COMPLETIONS_URL: ${BUSINESS_PARTNER_AI_CHAT_COMPLETIONS_URL:-}
+      BUSINESS_PARTNER_AI_PROVIDER: ${BUSINESS_PARTNER_AI_PROVIDER:-}
+      BUSINESS_PARTNER_AI_MODEL: ${BUSINESS_PARTNER_AI_MODEL:-}
+      BUSINESS_PARTNER_AI_MODEL_VERSION: ${BUSINESS_PARTNER_AI_MODEL_VERSION:-}
+      BUSINESS_PARTNER_AI_MODEL_SOURCE: ${BUSINESS_PARTNER_AI_MODEL_SOURCE:-}
+      BUSINESS_PARTNER_AI_MODEL_LICENSE: ${BUSINESS_PARTNER_AI_MODEL_LICENSE:-}
+      BUSINESS_PARTNER_AI_MODEL_LICENSE_TYPE: ${BUSINESS_PARTNER_AI_MODEL_LICENSE_TYPE:-unknown}
+    ports:
+      - '127.0.0.1:8000:8000'
+    depends_on:
+      db:
+        condition: service_healthy
+    command: >
+      sh -c "uv run --frozen --package zar-horizon-api alembic -c apps/api/alembic.ini upgrade head &&
+      uv run --frozen --package zar-horizon-api uvicorn zar_horizon_api.main:app --host 0.0.0.0 --port 8000"
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000}
+    ports:
+      - '127.0.0.1:3000:3000'
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:

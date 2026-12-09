@@ -1,0 +1,37 @@
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import type { NextConfig } from 'next';
+
+const workspaceRoot = path.resolve(__dirname, '../..');
+const localEnvFile = path.join(workspaceRoot, '.env');
+
+if (existsSync(localEnvFile)) {
+  for (const line of readFileSync(localEnvFile, 'utf8').split(/\r?\n/)) {
+    const match = line.match(
+      /^\s*(NEXT_PUBLIC_SUPABASE_URL|NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY|NEXT_PUBLIC_SUPABASE_ANON_KEY)\s*=\s*(.*)\s*$/,
+    );
+    if (match && !process.env[match[1]]) {
+      process.env[match[1]] = match[2].replace(/^(['"])(.*)\1$/, '$2');
+    }
+  }
+}
+
+const nextConfig: NextConfig = {
+  outputFileTracingRoot: workspaceRoot,
+  async redirects() {
+    return [
+      {
+        source: '/commerce',
+        destination: '/commerce-intelligence',
+        permanent: true,
+      },
+      {
+        source: '/commerce/:path*',
+        destination: '/commerce-intelligence/:path*',
+        permanent: true,
+      },
+    ];
+  },
+};
+
+export default nextConfig;
