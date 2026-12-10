@@ -47,8 +47,15 @@ export function getProductPageReadiness(product: Record<string, unknown>) {
   if (!isHttpUrl(product.image_source_url)) missing.push('image source URL');
   if (typeof product.image_source_name !== 'string' || !product.image_source_name.trim())
     missing.push('image source name');
-  if (!isRecord(product.specifications) || Object.keys(product.specifications).length === 0)
-    missing.push('product specifications');
+  const specifications = isRecord(product.specifications)
+    ? Object.fromEntries(
+        Object.entries(product.specifications).filter(
+          ([key]) =>
+            key !== 'listingPackage' && key !== 'conceptImage' && key !== 'productDevelopment',
+        ),
+      )
+    : {};
+  if (Object.keys(specifications).length === 0) missing.push('product specifications');
   if (!Array.isArray(product.variants)) missing.push('variation information');
   return missing;
 }

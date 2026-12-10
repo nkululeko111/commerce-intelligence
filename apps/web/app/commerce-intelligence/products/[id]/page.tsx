@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation';
 import CommerceSidebar from '@/components/commerce-sidebar';
 import PublicProductPage from '@/components/public-product-page';
 import ProductSalesTools from '@/components/product-sales-tools';
+import ProductImageSearch from '@/components/product-image-search';
 import { isFinanceInputs } from '@/lib/commerce-intelligence/finance';
 import {
   getConceptImage,
@@ -217,8 +218,12 @@ export default async function ProductDetailPage({
   }
   const authorizedImage =
     product.image_url && product.image_rights_status === 'authorized' ? product.image_url : null;
-  const displayImage = authorizedImage ?? conceptImage?.url ?? null;
-  const displayImageIsConcept = !authorizedImage && Boolean(conceptImage);
+  const displayImage =
+    authorizedImage ??
+    (product.image_rights_status !== 'rejected' && product.image_url ? product.image_url : null) ??
+    conceptImage?.url ??
+    null;
+  const displayImageIsConcept = !authorizedImage && !product.image_url && Boolean(conceptImage);
   const productPageMissing = getProductPageReadiness(product);
   const quoteDate = new Date().toISOString().slice(0, 10);
   const comparisonOffersByCurrency = new Map<string, typeof offers>();
@@ -259,7 +264,12 @@ export default async function ProductDetailPage({
     targetAudience: product.target_audience ?? null,
     specifications:
       product.specifications && typeof product.specifications === 'object'
-        ? product.specifications
+        ? Object.fromEntries(
+            Object.entries(product.specifications).filter(
+              ([key]) =>
+                key !== 'listingPackage' && key !== 'conceptImage' && key !== 'productDevelopment',
+            ),
+          )
         : {},
     variants: Array.isArray(product.variants) ? product.variants : [],
     sellingPriceZar: Number(product.selling_price_zar) || 0,
@@ -683,9 +693,18 @@ export default async function ProductDetailPage({
                 </div>
               </div>
               <p className="commerce-form-note">
-                Authorized supplier images are shown when available. AI-generated concept images are
-                saved separately and remain labelled as concepts, not actual photographs.
+                Search results are not evidence of reuse permission. Prefer supplier or
+                permission-clearly-labelled sources and review rights before publication.
               </p>
+              <ProductImageSearch
+                productId={product.id}
+                productName={product.name}
+                category={listingPackage?.category || product.category || ''}
+                keywords={listingPackage?.keywords || []}
+                imageUrl={product.image_url}
+                imageSourceName={product.image_source_name}
+                imageSourceUrl={product.image_source_url}
+              />
               <details className="commerce-product-editor">
                 <summary>{conceptImage ? 'Edit concept image' : 'Add concept image URL'}</summary>
                 <form

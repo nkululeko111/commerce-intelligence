@@ -9,6 +9,11 @@ function displayValue(value: unknown) {
 }
 
 export default function PublicProductPage({ product }: { product: PublicProductPageData }) {
+  const publicSpecifications = Object.fromEntries(
+    Object.entries(product.specifications).filter(
+      ([key]) => key !== 'listingPackage' && key !== 'conceptImage' && key !== 'productDevelopment',
+    ),
+  );
   return (
     <div className="public-product-page">
       <header className="public-product-brand">
@@ -41,7 +46,7 @@ export default function PublicProductPage({ product }: { product: PublicProductP
           <section className="public-product-section">
             <h2>Specifications</h2>
             <dl>
-              {Object.entries(product.specifications).map(([name, value]) => (
+              {Object.entries(publicSpecifications).map(([name, value]) => (
                 <div key={name}>
                   <dt>{name}</dt>
                   <dd>{displayValue(value)}</dd>

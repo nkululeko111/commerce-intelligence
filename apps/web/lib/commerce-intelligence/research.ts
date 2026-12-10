@@ -309,8 +309,38 @@ async function generateJson<T>(
     try {
       const completion = await requestCompletion(provider, system, user);
       const parsed = parseJsonObject<unknown>(completion.value);
-      if (!validate(parsed))
+      if (!validate(parsed)) {
+        if (system.includes('commerce product development assistant')) {
+          console.log(
+            JSON.stringify({
+              event: 'product_development_schema_mismatch',
+              responseShape: isRecord(parsed) ? Object.keys(parsed) : typeof parsed,
+              fieldTypes: isRecord(parsed)
+                ? {
+                    features: Array.isArray(parsed.features)
+                      ? parsed.features.map((item) => typeof item)
+                      : typeof parsed.features,
+                    specifications: isRecord(parsed.specifications)
+                      ? Object.keys(parsed.specifications)
+                      : typeof parsed.specifications,
+                    variations: Array.isArray(parsed.variations)
+                      ? parsed.variations.map((item) =>
+                          isRecord(item) ? Object.keys(item) : typeof item,
+                        )
+                      : typeof parsed.variations,
+                    sourceIndexes: Array.isArray(parsed.sourceIndexes)
+                      ? parsed.sourceIndexes.map((item) => typeof item)
+                      : typeof parsed.sourceIndexes,
+                    listingPackage: isRecord(parsed.listingPackage)
+                      ? Object.keys(parsed.listingPackage)
+                      : typeof parsed.listingPackage,
+                  }
+                : null,
+            }),
+          );
+        }
         throw new Error('The model response did not match the required schema.');
+      }
       return { ...completion, value: parsed };
     } catch (error) {
       let message = error instanceof Error ? error.message : 'request failed';
