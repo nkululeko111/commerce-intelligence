@@ -254,36 +254,81 @@ export async function runCommerceAgent(
     chiefFindings: context.chiefFindings,
     priorAgentResults: context.priorAgentResults,
     specialtyOutput:
-      agentName === 'product_innovation'
+      agentName === 'product_discovery'
         ? {
-            concepts: [
+            productCandidates: [
               {
-                name: 'evidence-backed concept proposal',
-                customerProblem: 'supported customer problem or explicitly stated evidence gap',
-                targetAudience: 'supported audience or stated assumption',
-                differentiation: 'original differentiation proposal grounded in findings',
-                productionRequirements: ['sourcing or production requirement'],
-                ipRiskLevel: 'unknown',
-                ipRiskNotes: 'potential IP concern and need for specialist review',
+                name: 'evidence-backed product name',
+                category: 'product category',
+                targetAudience: 'supported target customer segment',
+                rationale: 'why this product appears to have demand and what evidence supports it',
                 sourceIndexes: [0],
-                confidence: 0,
+                confidence: 75,
+              },
+              {
+                name: 'second evidence-backed product name',
+                category: 'product category',
+                targetAudience: 'supported target customer segment',
+                rationale: 'why this product appears to have demand and what evidence supports it',
+                sourceIndexes: [0],
+                confidence: 75,
+              },
+              {
+                name: 'third evidence-backed product name',
+                category: 'product category',
+                targetAudience: 'supported target customer segment',
+                rationale: 'why this product appears to have demand and what evidence supports it',
+                sourceIndexes: [0],
+                confidence: 75,
+              },
+              {
+                name: 'fourth evidence-backed product name',
+                category: 'product category',
+                targetAudience: 'supported target customer segment',
+                rationale: 'why this product appears to have demand and what evidence supports it',
+                sourceIndexes: [0],
+                confidence: 75,
+              },
+              {
+                name: 'fifth evidence-backed product name',
+                category: 'product category',
+                targetAudience: 'supported target customer segment',
+                rationale: 'why this product appears to have demand and what evidence supports it',
+                sourceIndexes: [0],
+                confidence: 75,
               },
             ],
           }
-        : agentName === 'merchandising'
+        : agentName === 'product_innovation'
           ? {
-              merchandisingOptions: [
+              concepts: [
                 {
-                  name: 'evidence-backed bundle or collection proposal',
-                  targetCustomer: 'supported target customer',
-                  includedItems: ['items explicitly supported or labelled as proposed'],
-                  rationale: 'why the sourced customer need may support this grouping',
+                  name: 'evidence-backed concept proposal',
+                  customerProblem: 'supported customer problem or explicitly stated evidence gap',
+                  targetAudience: 'supported audience or stated assumption',
+                  differentiation: 'original differentiation proposal grounded in findings',
+                  productionRequirements: ['sourcing or production requirement'],
+                  ipRiskLevel: 'unknown',
+                  ipRiskNotes: 'potential IP concern and need for specialist review',
                   sourceIndexes: [0],
                   confidence: 0,
                 },
               ],
             }
-          : undefined,
+          : agentName === 'merchandising'
+            ? {
+                merchandisingOptions: [
+                  {
+                    name: 'evidence-backed bundle or collection proposal',
+                    targetCustomer: 'supported target customer',
+                    includedItems: ['items explicitly supported or labelled as proposed'],
+                    rationale: 'why the sourced customer need may support this grouping',
+                    sourceIndexes: [0],
+                    confidence: 0,
+                  },
+                ],
+              }
+            : undefined,
   });
   return agentOutput(agentName, {
     status: 'succeeded',
@@ -293,6 +338,12 @@ export async function runCommerceAgent(
     payload: {
       evidenceBased: true,
       focus: definition.focus,
+      ...(agentName === 'product_discovery'
+        ? {
+            productCandidates: analysis.value.productCandidates || [],
+            catalogueCreationRequested: true,
+          }
+        : {}),
       ...(agentName === 'product_innovation'
         ? {
             concepts: analysis.value.concepts || [],

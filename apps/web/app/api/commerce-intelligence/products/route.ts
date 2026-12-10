@@ -1,4 +1,9 @@
 import { NextResponse } from 'next/server';
+import {
+  mergeConceptImage,
+  mergeListingPackage,
+  type ListingPackage,
+} from '@/lib/commerce-intelligence/product-package';
 import { isMissingSchemaColumn } from '@/lib/commerce-schema';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 
@@ -48,6 +53,20 @@ function isHttpUrl(value: string) {
   }
 }
 
+function lineItems(value: string) {
+  return value
+    .split(/\r?\n/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function commaItems(value: string) {
+  return value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
 export async function POST(request: Request) {
   const supabase = await createServerSupabaseClient();
   if (!supabase)
@@ -59,6 +78,100 @@ export async function POST(request: Request) {
   if (!user) return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
 
   const form = await request.formData();
+  const action = textValue(form, 'action');
+  const productId = textValue(form, 'productId');
+  if (action === 'save_listing_package' || action === 'save_concept_image') {
+    if (!productId) {
+      return NextResponse.json({ error: 'A valid product is required.' }, { status: 400 });
+    }
+    const { data: product, error: productError } = await supabase
+      .from('commerce_products')
+      .select('id,specifications')
+      .eq('id', productId)
+      .eq('owner_id', user.id)
+      .maybeSingle();
+    if (productError) {
+      return NextResponse.json({ error: 'Product package could not be loaded.' }, { status: 503 });
+    }
+    if (!product) return NextResponse.json({ error: 'Product not found.' }, { status: 404 });
+
+    if (action === 'save_listing_package') {
+      const suggestedPriceText = textValue(form, 'suggestedPriceZar');
+      const suggestedPriceZar = suggestedPriceText ? Number(suggestedPriceText) : null;
+      const listingPackage: ListingPackage = {
+        title: textValue(form, 'title'),
+        description: textValue(form, 'description'),
+        keySellingPoints: lineItems(textValue(form, 'keySellingPoints')),
+        specifications: textValue(form, 'specifications'),
+        keywords: commaItems(textValue(form, 'keywords')),
+        category: textValue(form, 'category'),
+        suggestedPriceZar,
+        intendedUse: textValue(form, 'intendedUse'),
+        listingContent: textValue(form, 'listingContent'),
+      };
+      if (
+        !listingPackage.title ||
+        !listingPackage.description ||
+        !listingPackage.category ||
+        listingPackage.title.length > 240 ||
+        listingPackage.description.length > 4000 ||
+        listingPackage.keySellingPoints.length > 12 ||
+        listingPackage.keySellingPoints.some((item) => item.length > 300) ||
+        listingPackage.specifications.length > 4000 ||
+        listingPackage.keywords.length > 30 ||
+        listingPackage.keywords.some((item) => item.length > 100) ||
+        listingPackage.category.length > 120 ||
+        listingPackage.intendedUse.length > 500 ||
+        listingPackage.listingContent.length > 12000 ||
+        (suggestedPriceZar !== null &&
+          (!Number.isFinite(suggestedPriceZar) || suggestedPriceZar <= 0))
+      ) {
+        return NextResponse.json({ error: 'Listing package fields are invalid.' }, { status: 400 });
+      }
+      const specifications = mergeListingPackage(product.specifications, listingPackage);
+      const { error } = await supabase
+        .from('commerce_products')
+        .update({ specifications, updated_at: new Date().toISOString() })
+        .eq('id', product.id)
+        .eq('owner_id', user.id);
+      if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+      return NextResponse.redirect(
+        new URL(`/commerce-intelligence/products/${product.id}?package=saved`, request.url),
+        303,
+      );
+    }
+
+    const conceptImageUrl = textValue(form, 'conceptImageUrl');
+    const conceptImage = {
+      url: conceptImageUrl,
+      note: textValue(form, 'conceptImageNote'),
+      sourceName: textValue(form, 'conceptImageSourceName'),
+      sourceUrl: textValue(form, 'conceptImageSourceUrl'),
+    };
+    if (
+      !conceptImage.url ||
+      !isHttpUrl(conceptImage.url) ||
+      conceptImage.url.length > 2000 ||
+      conceptImage.note.length > 1000 ||
+      conceptImage.sourceName.length > 240 ||
+      conceptImage.sourceUrl.length > 2000 ||
+      !isHttpUrl(conceptImage.sourceUrl)
+    ) {
+      return NextResponse.json({ error: 'Concept image fields are invalid.' }, { status: 400 });
+    }
+    const specifications = mergeConceptImage(product.specifications, conceptImage);
+    const { error } = await supabase
+      .from('commerce_products')
+      .update({ specifications, updated_at: new Date().toISOString() })
+      .eq('id', product.id)
+      .eq('owner_id', user.id);
+    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    return NextResponse.redirect(
+      new URL(`/commerce-intelligence/products/${product.id}?concept=saved`, request.url),
+      303,
+    );
+  }
+
   const id = textValue(form, 'id');
   const name = textValue(form, 'name');
   if (!name) return NextResponse.json({ error: 'Product name is required.' }, { status: 400 });

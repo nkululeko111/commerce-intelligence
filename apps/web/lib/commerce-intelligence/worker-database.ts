@@ -147,13 +147,50 @@ export type WorkerDatabase = {
           owner_id: string;
           name: string;
           description: string | null;
+          category: string | null;
+          market: string;
+          source_url: string | null;
           product_url: string | null;
+          target_audience: string | null;
           specifications: Json;
           variants: Json;
+          lifecycle_status: string;
+          confidence_score: number | null;
           image_rights_status: string;
         },
-        { id?: string; owner_id: string; name: string },
-        Partial<{ owner_id: string; name: string }>
+        {
+          id?: string;
+          owner_id: string;
+          name: string;
+          description?: string | null;
+          category?: string | null;
+          market?: string;
+          source_url?: string | null;
+          product_url?: string | null;
+          target_audience?: string | null;
+          specifications?: Json;
+          variants?: Json;
+          lifecycle_status?: string;
+          confidence_score?: number | null;
+          image_rights_status?: string;
+          updated_at?: string;
+        },
+        Partial<{
+          owner_id: string;
+          name: string;
+          description: string | null;
+          category: string | null;
+          market: string;
+          source_url: string | null;
+          product_url: string | null;
+          target_audience: string | null;
+          specifications: Json;
+          variants: Json;
+          lifecycle_status: string;
+          confidence_score: number | null;
+          image_rights_status: string;
+          updated_at: string;
+        }>
       >;
       commerce_research_evidence: Table<
         {

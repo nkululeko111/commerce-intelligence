@@ -5,22 +5,21 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import {
-  analyzeCommerceSources,
+  generateProductDevelopment,
   getResearchProviderReadiness,
   runCommerceResearch,
   type ResearchCache,
   type ResearchSource,
+  type ProductDevelopmentContext,
+  type ProductDevelopment as ResearchProductDevelopment,
 } from '../lib/commerce-intelligence/research.ts';
+import type { ResearchProductCandidate } from '../lib/commerce-intelligence/research.ts';
+import type { CommerceAgentOutput } from '../lib/commerce-intelligence/agents.ts';
+import type { AgentJson } from '../lib/commerce-intelligence/agents.ts';
 import {
-  commerceAgentDefinitions,
-  runCommerceAgent,
-  type AgentProductContext,
-  type AgentJson,
-  type CommerceAgentName,
-  type CommerceAgentOutput,
-} from '../lib/commerce-intelligence/agents.ts';
-import { isFinanceInputs } from '../lib/commerce-intelligence/finance.ts';
-import type { ResearchFinding } from '../lib/commerce-intelligence/research.ts';
+  mergeProductDevelopment,
+  type ListingPackage,
+} from '../lib/commerce-intelligence/product-package.ts';
 import { deliverWeeklyCommerceReport } from '../lib/commerce-intelligence/email.ts';
 import {
   buildWeeklyCommerceReport,
@@ -309,85 +308,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
-async function loadAgentProduct(
-  supabase: SupabaseClient<WorkerDatabase>,
-  job: ResearchJob,
-): Promise<AgentProductContext | null> {
-  if (!job.product_id) return null;
-  const { data: baseProduct, error: baseError } = await supabase
-    .from('commerce_products')
-    .select('name,description')
-    .eq('id', job.product_id)
-    .eq('owner_id', job.owner_id)
-    .maybeSingle();
-  if (baseError) throw baseError;
-  if (!baseProduct) return null;
-
-  const { data: details, error: detailsError } = await supabase
-    .from('commerce_products')
-    .select('product_url,specifications,variants,image_rights_status')
-    .eq('id', job.product_id)
-    .eq('owner_id', job.owner_id)
-    .maybeSingle();
-  if (detailsError && !isSchemaError(detailsError)) throw detailsError;
-  return {
-    name: baseProduct.name,
-    description: baseProduct.description,
-    publicProductUrl: details?.product_url || null,
-    specifications: isRecord(details?.specifications) ? details.specifications : null,
-    variants: Array.isArray(details?.variants) ? details.variants : null,
-    imageRightsStatus: details?.image_rights_status || null,
-  };
-}
-
-async function loadAgentFinanceInputs(supabase: SupabaseClient<WorkerDatabase>, job: ResearchJob) {
-  if (!job.product_id) return undefined;
-  const { data, error } = await supabase
-    .from('commerce_financial_scenarios')
-    .select('inputs')
-    .eq('product_id', job.product_id)
-    .eq('owner_id', job.owner_id)
-    .order('calculated_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (error && !isSchemaError(error)) throw error;
-  return isFinanceInputs(data?.inputs) ? data.inputs : undefined;
-}
-
-function agentOutputForStorage(output: CommerceAgentOutput) {
-  return {
-    agentName: output.agentName,
-    status: output.status,
-    summary: output.summary,
-    findings: output.findings,
-    limitations: output.limitations,
-    payload: output.payload,
-  };
-}
-
-function isResearchFinding(value: unknown): value is ResearchFinding {
-  if (!isRecord(value)) return false;
-  const evidenceTypes = new Set([
-    'demand',
-    'customer_need',
-    'competitor',
-    'retail_price',
-    'supplier',
-    'trend',
-    'seasonal',
-    'other',
-  ]);
-  return (
-    typeof value.sourceIndex === 'number' &&
-    Number.isInteger(value.sourceIndex) &&
-    typeof value.claim === 'string' &&
-    typeof value.evidenceType === 'string' &&
-    evidenceTypes.has(value.evidenceType) &&
-    typeof value.confidence === 'number' &&
-    Number.isInteger(value.confidence)
-  );
-}
-
 function isAgentJson(value: unknown): value is AgentJson {
   if (
     value === null ||
@@ -406,28 +326,178 @@ function isAgentJsonRecord(value: unknown): value is Record<string, AgentJson> {
   return isRecord(value) && Object.values(value).every(isAgentJson);
 }
 
-function persistedAgentOutput(
-  agentName: CommerceAgentName,
-  value: unknown,
-): CommerceAgentOutput | null {
-  if (!isRecord(value)) return null;
-  const findings = Array.isArray(value.findings) ? value.findings.filter(isResearchFinding) : null;
-  if (typeof value.summary !== 'string' || findings === null) return null;
-  const status = value.status === 'requires_input' ? 'requires_input' : 'succeeded';
+async function loadProductContext(
+  supabase: SupabaseClient<WorkerDatabase>,
+  job: ResearchJob,
+): Promise<ProductDevelopmentContext | null> {
+  if (!job.product_id) return null;
+  const { data: baseProduct, error: baseError } = await supabase
+    .from('commerce_products')
+    .select('name,description,category,market,target_audience,source_url')
+    .eq('id', job.product_id)
+    .eq('owner_id', job.owner_id)
+    .maybeSingle();
+  if (baseError) throw baseError;
+  if (!baseProduct) return null;
+
+  const { data: details, error: detailsError } = await supabase
+    .from('commerce_products')
+    .select('specifications,variants')
+    .eq('id', job.product_id)
+    .eq('owner_id', job.owner_id)
+    .maybeSingle();
+  if (detailsError && !isSchemaError(detailsError)) throw detailsError;
   return {
-    agentName,
-    status,
-    summary: value.summary,
-    findings,
-    limitations: Array.isArray(value.limitations)
-      ? value.limitations.filter((item): item is string => typeof item === 'string')
-      : [],
-    payload: isAgentJsonRecord(value.payload) ? value.payload : {},
-    provider: null,
-    model: null,
-    inputTokens: 0,
-    outputTokens: 0,
+    name: baseProduct.name,
+    description: baseProduct.description,
+    category: baseProduct.category,
+    market: baseProduct.market,
+    targetAudience: baseProduct.target_audience,
+    sourceUrl: baseProduct.source_url,
+    specifications: isRecord(details?.specifications) ? details.specifications : null,
+    variants: Array.isArray(details?.variants) ? details.variants : null,
   };
+}
+
+async function saveDiscoveredProducts(
+  supabase: SupabaseClient<WorkerDatabase>,
+  job: ResearchJob,
+  sources: ResearchSource[],
+  candidates: ResearchProductCandidate[],
+) {
+  if (candidates.length === 0) return [];
+
+  const { data: existingProducts, error: existingError } = await supabase
+    .from('commerce_products')
+    .select('name')
+    .eq('owner_id', job.owner_id)
+    .limit(1000);
+  if (existingError) throw existingError;
+  const existingNames = new Set(
+    (existingProducts || []).map((product) => product.name.trim().toLowerCase()),
+  );
+  const now = new Date().toISOString();
+  const rows: Array<{
+    owner_id: string;
+    name: string;
+    description: string;
+    category: string | null;
+    market: string;
+    source_url: string | null;
+    target_audience: string;
+    lifecycle_status: 'discovered';
+    confidence_score: number;
+    updated_at: string;
+  }> = [];
+  const candidatesByName = new Map<string, ResearchProductCandidate>();
+
+  for (const candidate of candidates) {
+    const name = candidate.name.trim();
+    const normalizedName = name.toLowerCase();
+    if (existingNames.has(normalizedName)) continue;
+    const source = sources[candidate.sourceIndexes[0]];
+    rows.push({
+      owner_id: job.owner_id,
+      name,
+      description: candidate.rationale,
+      category: candidate.category.trim() || null,
+      market: job.geography,
+      source_url: source?.url || null,
+      target_audience: candidate.targetAudience,
+      lifecycle_status: 'discovered',
+      confidence_score: candidate.confidence,
+      updated_at: now,
+    });
+    existingNames.add(normalizedName);
+    candidatesByName.set(normalizedName, candidate);
+    if (rows.length === 5) break;
+  }
+
+  if (rows.length === 0) return [];
+  const { data, error } = await supabase.from('commerce_products').insert(rows).select('id,name');
+  if (error) throw error;
+  const productIds = (data || []).map((product) => product.id);
+  const evidenceRows = (data || []).flatMap((product) => {
+    const candidate = candidatesByName.get(product.name.trim().toLowerCase());
+    const sourceIndex = candidate?.sourceIndexes[0];
+    if (!candidate || sourceIndex === undefined || !sources[sourceIndex]) return [];
+    const evidence = sourceEvidence(
+      job,
+      sources[sourceIndex],
+      {
+        claim: candidate.rationale,
+        confidence: candidate.confidence,
+        evidenceType: 'demand',
+      },
+      'product_discovery',
+    );
+    return [
+      {
+        ...evidence,
+        product_id: product.id,
+        dedupe_key: createHash('sha256')
+          .update(`product_discovery\n${product.id}\n${candidate.rationale}`)
+          .digest('hex'),
+      },
+    ];
+  });
+  if (evidenceRows.length > 0) {
+    const { error: evidenceError } = await supabase
+      .from('commerce_research_evidence')
+      .upsert(evidenceRows, {
+        onConflict: 'job_id,dedupe_key',
+        ignoreDuplicates: true,
+      });
+    if (evidenceError) throw evidenceError;
+  }
+  return productIds;
+}
+
+async function saveProductDevelopment(
+  supabase: SupabaseClient<WorkerDatabase>,
+  job: ResearchJob,
+  sources: ResearchSource[],
+  development: ResearchProductDevelopment,
+  listingPackage: ListingPackage,
+) {
+  if (!job.product_id) return;
+  const { data: product, error: productError } = await supabase
+    .from('commerce_products')
+    .select('id,name,description,category,target_audience,specifications,variants,source_url')
+    .eq('id', job.product_id)
+    .eq('owner_id', job.owner_id)
+    .maybeSingle();
+  if (productError) throw productError;
+  if (!product) throw new Error('The selected product could not be loaded.');
+
+  const existingSpecifications = isRecord(product.specifications) ? product.specifications : {};
+  const specifications = mergeProductDevelopment(
+    existingSpecifications,
+    development,
+    listingPackage,
+  );
+  const sourceUrl = product.source_url || sources[development.sourceIndexes[0]]?.url || null;
+  const { error } = await supabase
+    .from('commerce_products')
+    .update({
+      description: development.description || product.description,
+      category: development.listingPackage.category || product.category,
+      target_audience: development.targetAudience || product.target_audience,
+      specifications,
+      variants:
+        development.variations.length > 0
+          ? development.variations
+          : Array.isArray(product.variants)
+            ? product.variants
+            : [],
+      source_url: sourceUrl,
+      lifecycle_status: 'research_completed',
+      confidence_score: development.confidence,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', product.id)
+    .eq('owner_id', job.owner_id);
+  if (error) throw error;
 }
 
 async function processJob(supabase: SupabaseClient<WorkerDatabase>, job: ResearchJob) {
@@ -447,338 +517,182 @@ async function processJob(supabase: SupabaseClient<WorkerDatabase>, job: Researc
     .insert({
       owner_id: job.owner_id,
       job_id: job.id,
-      agent_name: 'chief_commerce_intelligence',
+      agent_name: 'market_research',
       status: 'running',
     })
     .select('id')
     .single();
   if (createExecutionError) throw createExecutionError;
 
+  let developmentExecutionId: string | null = null;
+  let marketExecutionSucceeded = false;
   try {
     const result = await runCommerceResearch(job.research_question, job.geography, {
       cache: createResearchCache(supabase, job.owner_id),
+      includeProductCandidates: !job.product_id,
     });
-    const chiefEvidenceIds = await saveAgentEvidence(
+    const evidenceIds = await saveAgentEvidence(
       supabase,
       job,
       result.sources,
       result.findings,
-      'chief_commerce_intelligence',
+      'market_research',
     );
-    const chiefInitialOutput = {
+    if (!job.product_id) {
+      await saveDiscoveredProducts(supabase, job, result.sources, result.productCandidates);
+    }
+
+    const marketOutput = {
       summary: result.summary,
       findings: result.findings,
       limitations: result.limitations,
+      productCandidates: result.productCandidates,
       searchProvider: result.searchProvider,
       researchUsage: result.researchUsage,
     };
-    const { error: chiefProgressError } = await supabase
+    const { error: marketUpdateError } = await supabase
       .from('commerce_agent_executions')
       .update({
         provider: result.analysisProvider,
         model: result.analysisModel,
-        input_tokens: result.queryInputTokens + result.analysisInputTokens,
-        output_tokens: result.queryOutputTokens + result.analysisOutputTokens,
-        output: chiefInitialOutput,
-        source_evidence_ids: chiefEvidenceIds,
+        status: 'succeeded',
+        input_tokens: result.analysisInputTokens,
+        output_tokens: result.analysisOutputTokens,
+        output: marketOutput,
+        source_evidence_ids: evidenceIds,
+        completed_at: new Date().toISOString(),
       })
       .eq('id', execution.id);
-    if (chiefProgressError) throw chiefProgressError;
+    if (marketUpdateError) throw marketUpdateError;
+    marketExecutionSucceeded = true;
 
-    const { data: previousExecutions, error: previousExecutionsError } = await supabase
-      .from('commerce_agent_executions')
-      .select('agent_name,output')
-      .eq('job_id', job.id)
-      .eq('status', 'succeeded')
-      .neq('id', execution.id);
-    if (previousExecutionsError) throw previousExecutionsError;
+    let developmentSummary = result.summary;
+    let developmentProvider: string | null = null;
+    let developmentModel: string | null = null;
+    let developmentInputTokens = 0;
+    let developmentOutputTokens = 0;
+    if (job.product_id) {
+      const product = await loadProductContext(supabase, job);
+      if (!product) throw new Error('The selected product could not be loaded.');
 
-    const knownAgentNames = new Set<string>(commerceAgentDefinitions.map((agent) => agent.name));
-    const completedAgents = new Map<CommerceAgentName, CommerceAgentOutput>();
-    for (const previous of previousExecutions || []) {
-      if (!knownAgentNames.has(previous.agent_name)) continue;
-      const output = persistedAgentOutput(
-        previous.agent_name as CommerceAgentName,
-        previous.output,
-      );
-      if (output) completedAgents.set(output.agentName, output);
-    }
-
-    const product = await loadAgentProduct(supabase, job);
-    const financeInputs = await loadAgentFinanceInputs(supabase, job);
-    const agentFailures: string[] = [];
-    let dependencyExecutionId = execution.id;
-    let synthesisProviderName: string | null = null;
-    let synthesisModelName: string | null = null;
-    const concurrency = 3;
-
-    for (let offset = 0; offset < commerceAgentDefinitions.length; offset += concurrency) {
-      const batch = commerceAgentDefinitions
-        .slice(offset, offset + concurrency)
-        .filter((agent) => !completedAgents.has(agent.name));
-      if (batch.length === 0) continue;
-
-      const { data: batchExecutions, error: batchExecutionError } = await supabase
+      const { data: developmentExecution, error: developmentInsertError } = await supabase
         .from('commerce_agent_executions')
-        .insert(
-          batch.map((agent) => ({
-            owner_id: job.owner_id,
-            job_id: job.id,
-            agent_name: agent.name,
-            status: 'running' as const,
-            depends_on_execution_id: dependencyExecutionId,
-          })),
-        )
-        .select('id,agent_name');
-      if (batchExecutionError) throw batchExecutionError;
-      const executionByAgent = new Map(
-        (batchExecutions || []).map((agentExecution) => [
-          agentExecution.agent_name,
-          agentExecution.id,
-        ]),
-      );
-      const executionsInBatch = [...executionByAgent.values()];
-      if (executionsInBatch.length > 0) dependencyExecutionId = executionsInBatch[0];
+        .insert({
+          owner_id: job.owner_id,
+          job_id: job.id,
+          agent_name: 'product_development',
+          status: 'running',
+          depends_on_execution_id: execution.id,
+        })
+        .select('id')
+        .single();
+      if (developmentInsertError) throw developmentInsertError;
+      developmentExecutionId = developmentExecution.id;
 
-      const batchResults = await Promise.all(
-        batch.map(async (agent) => {
-          const agentExecutionId = executionByAgent.get(agent.name);
-          if (!agentExecutionId) throw new Error(`Execution record missing for ${agent.name}.`);
-          try {
-            const output = await runCommerceAgent(agent.name, {
-              researchQuestion: job.research_question,
-              geography: job.geography,
-              sources: result.sources,
-              chiefFindings: result.findings,
-              priorAgentResults: [...completedAgents.values()].map(
-                ({ agentName, summary, findings }) => ({
-                  agentName,
-                  summary,
-                  findings: findings.slice(0, 4),
-                }),
-              ),
-              product,
-              financeInputs,
-            });
-            const evidenceIds = await saveAgentEvidence(
-              supabase,
-              job,
-              result.sources,
-              output.findings,
-              output.agentName,
-            );
-            const { error: updateError } = await supabase
-              .from('commerce_agent_executions')
-              .update({
-                provider: output.provider,
-                model: output.model,
-                status: 'succeeded',
-                input_tokens: output.inputTokens,
-                output_tokens: output.outputTokens,
-                output: agentOutputForStorage(output),
-                source_evidence_ids: evidenceIds,
-                completed_at: new Date().toISOString(),
-              })
-              .eq('id', agentExecutionId);
-            if (updateError) throw updateError;
-            return { output, error: null as string | null };
-          } catch (error) {
-            const message = sanitizedError(error).replaceAll(
-              job.research_question,
-              '[redacted-query]',
-            );
-            const { error: updateError } = await supabase
-              .from('commerce_agent_executions')
-              .update({
-                status: 'failed',
-                error_message: message,
-                completed_at: new Date().toISOString(),
-              })
-              .eq('id', agentExecutionId);
-            if (updateError) throw updateError;
-            console.error(
-              JSON.stringify({
-                event: 'research_agent_failed',
-                jobId: job.id,
-                agentName: agent.name,
-                attempt: job.attempts,
-                message,
-              }),
-            );
-            return { output: null, error: `${agent.name}: ${message}` };
-          }
-        }),
-      );
-      for (const item of batchResults) {
-        if (item.output) {
-          completedAgents.set(item.output.agentName, item.output);
-        }
-        if (item.error) agentFailures.push(item.error);
-      }
-    }
-
-    const specialistResults = [...completedAgents.values()].map(
-      ({ agentName, summary, findings }) => ({
-        agentName,
-        summary,
-        findings: findings.slice(0, 4),
-      }),
-    );
-    let finalSummary = result.summary;
-    let synthesisTokens = { input: 0, output: 0 };
-    const { data: synthesisExecution, error: synthesisInsertError } = await supabase
-      .from('commerce_agent_executions')
-      .insert({
-        owner_id: job.owner_id,
-        job_id: job.id,
-        agent_name: 'chief_commerce_intelligence_synthesis',
-        status: 'running',
-        depends_on_execution_id: dependencyExecutionId,
-      })
-      .select('id')
-      .single();
-    if (synthesisInsertError) throw synthesisInsertError;
-
-    try {
-      const synthesis = await analyzeCommerceSources({
+      const developmentResult = await generateProductDevelopment({
         researchQuestion: job.research_question,
         geography: job.geography,
         sources: result.sources,
-        agentName: 'Chief Commerce Intelligence Agent',
-        focus:
-          'Synthesize specialist findings, distinguish corroboration from contradiction, and state what commercial decisions remain blocked by missing evidence or inputs.',
-        chiefFindings: result.findings,
-        priorAgentResults: specialistResults,
+        product,
       });
-      synthesisProviderName = synthesis.provider;
-      synthesisModelName = synthesis.model;
-      const synthesisEvidenceIds = await saveAgentEvidence(
+      const development = developmentResult.value;
+      await saveProductDevelopment(
         supabase,
         job,
         result.sources,
-        synthesis.value.findings,
-        'chief_commerce_intelligence_synthesis',
+        development,
+        development.listingPackage,
       );
-      finalSummary = synthesis.value.summary;
-      synthesisTokens = {
-        input: synthesis.inputTokens,
-        output: synthesis.outputTokens,
-      };
-      const { error: synthesisUpdateError } = await supabase
+      await saveAgentEvidence(
+        supabase,
+        job,
+        result.sources,
+        development.sourceIndexes.map((sourceIndex) => ({
+          sourceIndex,
+          claim: development.differentiation,
+          confidence: development.confidence,
+          evidenceType: 'other',
+        })),
+        'product_development',
+      );
+      developmentSummary = development.description;
+      developmentProvider = developmentResult.provider;
+      developmentModel = developmentResult.model;
+      developmentInputTokens = developmentResult.inputTokens;
+      developmentOutputTokens = developmentResult.outputTokens;
+
+      const { error: developmentUpdateError } = await supabase
         .from('commerce_agent_executions')
         .update({
-          provider: synthesis.provider,
-          model: synthesis.model,
+          provider: developmentProvider,
+          model: developmentModel,
           status: 'succeeded',
-          input_tokens: synthesis.inputTokens,
-          output_tokens: synthesis.outputTokens,
+          input_tokens: developmentInputTokens,
+          output_tokens: developmentOutputTokens,
           output: {
-            summary: synthesis.value.summary,
-            findings: synthesis.value.findings,
-            limitations: synthesis.value.limitations,
-            sharedAgentCount: specialistResults.length,
+            summary: developmentSummary,
+            development,
+            listingPackage: development.listingPackage,
+            missingInformation: development.missingInformation,
+            risks: development.risks,
+            confidence: development.confidence,
           },
-          source_evidence_ids: synthesisEvidenceIds,
           completed_at: new Date().toISOString(),
         })
-        .eq('id', synthesisExecution.id);
-      if (synthesisUpdateError) throw synthesisUpdateError;
-    } catch (error) {
-      const message = sanitizedError(error).replaceAll(job.research_question, '[redacted-query]');
-      agentFailures.push(`chief_commerce_intelligence_synthesis: ${message}`);
-      const { error: synthesisFailureError } = await supabase
-        .from('commerce_agent_executions')
-        .update({
-          status: 'failed',
-          error_message: message,
-          completed_at: new Date().toISOString(),
-        })
-        .eq('id', synthesisExecution.id);
-      if (synthesisFailureError) throw synthesisFailureError;
+        .eq('id', developmentExecutionId);
+      if (developmentUpdateError) throw developmentUpdateError;
     }
 
-    const providers = new Set([result.queryProvider, result.analysisProvider]);
-    if (synthesisProviderName) providers.add(synthesisProviderName);
-    const models = new Set([result.queryModel, result.analysisModel]);
-    if (synthesisModelName) models.add(synthesisModelName);
     const summary = [
-      finalSummary,
+      developmentSummary,
       `Research provider: ${result.searchProvider}; Tavily credits used: ${result.researchUsage.tavilyCreditsUsed}.`,
-      ...specialistResults.map((item) => `${item.agentName}: ${item.summary}`),
-      agentFailures.length ? `Execution issues: ${agentFailures.join(' ')}` : '',
       result.limitations.length ? `Limitations: ${result.limitations.join(' ')}` : '',
     ]
       .filter(Boolean)
       .join('\n\n')
       .slice(0, 12_000);
-    const needsRetry =
-      agentFailures.length > 0 ||
-      result.limitations.some((item) => item.includes('search queries failed'));
-    const retryPending = needsRetry && job.attempts < job.max_attempts;
-    const finalStatus = retryPending ? 'retrying' : needsRetry ? 'partial' : 'succeeded';
-    if (job.schedule_id && !retryPending) {
-      const report = buildWeeklyCommerceReport({
-        generatedAt: new Date().toISOString(),
-        researchQuestion: job.research_question,
-        geography: job.geography,
-        executiveSummary: finalSummary,
-        limitations: result.limitations,
-        failedAgents: agentFailures,
-        agents: [...completedAgents.values()],
-        sources: result.sources,
-      });
-      await saveAndDeliverWeeklyReport(supabase, job, report);
-    }
-    const nextAttemptAt = new Date(
-      Date.now() + Math.min(60_000 * 2 ** (job.attempts - 1), 3_600_000),
-    );
     const { error: jobError } = await supabase
       .from('commerce_research_jobs')
       .update({
-        status: finalStatus,
-        available_at: retryPending ? nextAttemptAt.toISOString() : job.available_at,
+        status: 'succeeded',
+        available_at: job.available_at,
         result_summary: summary,
-        error_message: needsRetry
-          ? agentFailures.join(' ').slice(0, 500) || 'Some searches failed.'
-          : null,
+        error_message: null,
         locked_at: null,
         worker_id: null,
-        completed_at: retryPending ? null : new Date().toISOString(),
+        completed_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       })
       .eq('id', job.id);
     if (jobError) throw jobError;
 
-    const { error: executionError } = await supabase
-      .from('commerce_agent_executions')
-      .update({
-        provider: providers.size === 1 ? result.analysisProvider : 'mixed',
-        model: [...models].join(', ').slice(0, 240),
-        status: 'succeeded',
-        input_tokens:
-          result.queryInputTokens +
-          result.analysisInputTokens +
-          synthesisTokens.input +
-          [...completedAgents.values()].reduce((total, output) => total + output.inputTokens, 0),
-        output_tokens:
-          result.queryOutputTokens +
-          result.analysisOutputTokens +
-          synthesisTokens.output +
-          [...completedAgents.values()].reduce((total, output) => total + output.outputTokens, 0),
-        output: {
-          summary: finalSummary,
-          initialFindings: result.findings,
-          searchProvider: result.searchProvider,
-          researchUsage: result.researchUsage,
-          specialistResults,
+    if (job.schedule_id) {
+      const reportAgents: CommerceAgentOutput[] = [
+        {
+          agentName: 'market_intelligence',
+          status: 'succeeded',
+          summary: result.summary,
+          findings: result.findings,
           limitations: result.limitations,
-          failedAgents: agentFailures,
+          payload: {},
+          provider: result.analysisProvider,
+          model: result.analysisModel,
+          inputTokens: result.analysisInputTokens,
+          outputTokens: result.analysisOutputTokens,
         },
-        source_evidence_ids: chiefEvidenceIds,
-        completed_at: new Date().toISOString(),
-      })
-      .eq('id', execution.id);
-    if (executionError) throw executionError;
+      ];
+      const report = buildWeeklyCommerceReport({
+        generatedAt: new Date().toISOString(),
+        researchQuestion: job.research_question,
+        geography: job.geography,
+        executiveSummary: developmentSummary,
+        limitations: result.limitations,
+        failedAgents: [],
+        agents: reportAgents,
+        sources: result.sources,
+      });
+      await saveAndDeliverWeeklyReport(supabase, job, report);
+    }
   } catch (error) {
     const message = sanitizedError(error).replaceAll(job.research_question, '[redacted-query]');
     const terminal = job.attempts >= job.max_attempts;
@@ -797,20 +711,27 @@ async function processJob(supabase: SupabaseClient<WorkerDatabase>, job: Researc
         updated_at: new Date().toISOString(),
       })
       .eq('id', job.id);
-    const { error: executionError } = await supabase
-      .from('commerce_agent_executions')
-      .update({
-        status: 'failed',
-        error_message: message,
-        completed_at: new Date().toISOString(),
-      })
-      .eq('id', execution.id);
-    if (jobError || executionError) {
-      throw new Error(
-        [jobError?.message, executionError?.message].filter(Boolean).join('; ') ||
-          'Could not persist the research failure.',
-      );
+    if (developmentExecutionId) {
+      await supabase
+        .from('commerce_agent_executions')
+        .update({
+          status: 'failed',
+          error_message: message,
+          completed_at: new Date().toISOString(),
+        })
+        .eq('id', developmentExecutionId);
     }
+    if (!marketExecutionSucceeded) {
+      await supabase
+        .from('commerce_agent_executions')
+        .update({
+          status: 'failed',
+          error_message: message,
+          completed_at: new Date().toISOString(),
+        })
+        .eq('id', execution.id);
+    }
+    if (jobError) throw jobError;
     console.error(
       JSON.stringify({
         event: 'research_job_failed',

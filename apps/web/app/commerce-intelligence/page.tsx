@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import CommerceProductCard from '@/components/commerce-product-card';
 import CommerceSidebar from '@/components/commerce-sidebar';
+import CsvProductImport from '@/components/csv-product-import';
 import { latestCommerceProfitEstimate } from '@/lib/commerce-products';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 
@@ -235,6 +236,10 @@ export default async function ProductSearchPage({
                   Supabase
                 </p>
               </div>
+              <details className="commerce-create">
+                <summary>＋ Import CSV</summary>
+                <CsvProductImport />
+              </details>
               <details className="commerce-create">
                 <summary>＋ Add product</summary>
                 <form

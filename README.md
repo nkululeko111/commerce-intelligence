@@ -15,7 +15,7 @@ The product is focused exclusively on:
 - inventory and sales intelligence,
 - commerce forecasting and commercial decision support.
 
-The research worker now coordinates the Chief workflow with twelve commerce specialists, reuses earlier findings, records structured execution outputs, and synthesizes a final report for each job. Deterministic unit economics and evidence-gated opportunity scoring are available for manually maintained products; innovation and merchandising agents can produce source-linked proposals. This is not a fully autonomous commercial platform: see [BUILD_STATUS.md](BUILD_STATUS.md) for the current boundaries and unimplemented workflows.
+The research worker now coordinates the Chief workflow with twelve commerce specialists, reuses earlier findings, records structured execution outputs, and synthesizes a final report for each job. Product-discovery research creates up to five deduplicated, source-linked `discovered` catalogue records for the owner. Deterministic unit economics and evidence-gated opportunity scoring are available for manually maintained products; innovation and merchandising agents can produce source-linked proposals. This is not a fully autonomous commercial platform: see [BUILD_STATUS.md](BUILD_STATUS.md) for the current boundaries and unimplemented workflows.
 
 ## Architecture
 

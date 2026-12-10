@@ -9,7 +9,7 @@ The ZAR HORIZON Commerce Intelligence Engine is an independent business applicat
 - `apps/web` is a Next.js application using React, TypeScript, and Tailwind CSS.
 - The Next.js app serves the UI and its server-side route handlers.
 - A dedicated Supabase project provides operator authentication through Supabase Auth and stores records in the Commerce Intelligence PostgreSQL schema. Row-level security scopes records to their owner.
-- A separate long-lived worker claims owner-scoped research jobs from a Commerce-owned Supabase queue. It uses Tavily for hosted public search and page extraction, optional SearXNG for interchangeable retrieval/fallback, and Groq for structured evidence analysis; provider keys remain server-side.
+- A separate long-lived worker claims owner-scoped research jobs from a Commerce-owned Supabase queue. It uses Tavily for hosted public search and page extraction, optional SearXNG for interchangeable retrieval/fallback, and Groq for structured evidence analysis; provider keys remain server-side. Product-discovery jobs create up to five deduplicated, source-linked `discovered` catalogue records for the owner.
 - `supabase/migrations/` contains the app-owned schema history.
 - Local development uses pnpm. The optional Compose profile can run the web app and research worker against the configured Supabase project.
 

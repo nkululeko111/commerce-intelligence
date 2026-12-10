@@ -4,6 +4,13 @@ import { headers } from 'next/headers';
 import { notFound } from 'next/navigation';
 import CommerceSidebar from '@/components/commerce-sidebar';
 import PublicProductPage from '@/components/public-product-page';
+import ProductSalesTools from '@/components/product-sales-tools';
+import { isFinanceInputs } from '@/lib/commerce-intelligence/finance';
+import {
+  getConceptImage,
+  getListingPackage,
+  getProductDevelopment,
+} from '@/lib/commerce-intelligence/product-package';
 import { isMissingSchemaColumn } from '@/lib/commerce-schema';
 import {
   getProductPageReadiness,
@@ -15,6 +22,16 @@ import { createServerSupabaseClient } from '@/lib/supabase/server';
 type ScenarioView = {
   name: string;
   economics: {
+    supplierCostZar: number;
+    customsDutyZar: number;
+    importVatZar: number;
+    landedCostZar: number;
+    netSalesZar: number;
+    outputVatZar: number;
+    marketplaceFeesZar: number;
+    advertisingZar: number;
+    returnsAllowanceZar: number;
+    grossProfitZar: number;
     contributionProfitZar: number;
     contributionMargin: number | null;
     breakEvenPriceZar: number | null;
@@ -29,6 +46,16 @@ function isScenarioView(value: unknown): value is ScenarioView {
     typeof candidate.name === 'string' &&
     Boolean(candidate.economics) &&
     typeof candidate.economics?.contributionProfitZar === 'number' &&
+    typeof candidate.economics?.supplierCostZar === 'number' &&
+    typeof candidate.economics?.customsDutyZar === 'number' &&
+    typeof candidate.economics?.importVatZar === 'number' &&
+    typeof candidate.economics?.landedCostZar === 'number' &&
+    typeof candidate.economics?.netSalesZar === 'number' &&
+    typeof candidate.economics?.outputVatZar === 'number' &&
+    typeof candidate.economics?.marketplaceFeesZar === 'number' &&
+    typeof candidate.economics?.advertisingZar === 'number' &&
+    typeof candidate.economics?.returnsAllowanceZar === 'number' &&
+    typeof candidate.economics?.grossProfitZar === 'number' &&
     (candidate.economics.contributionMargin === null ||
       typeof candidate.economics.contributionMargin === 'number') &&
     (candidate.economics.breakEvenPriceZar === null ||
@@ -50,6 +77,10 @@ export default async function ProductDetailPage({
     publicPage?: string;
     amazon?: string;
     retail?: string;
+    package?: string;
+    concept?: string;
+    approval?: string;
+    missing?: string;
   }>;
 }) {
   const { id } = await params;
@@ -68,6 +99,7 @@ export default async function ProductDetailPage({
     { data: amazonSubmission, error: amazonSubmissionError },
     { data: retailerPrices, error: retailerPricesError },
     { data: listingApproval, error: listingApprovalError },
+    { data: generalApproval, error: generalApprovalError },
   ] = await Promise.all([
     supabase.from('commerce_products').select('*').eq('id', id).single(),
     supabase
@@ -83,7 +115,7 @@ export default async function ProductDetailPage({
       .limit(1),
     supabase
       .from('commerce_supplier_offers')
-      .select('*, commerce_suppliers(name,country,reliability_status)')
+      .select('*, commerce_suppliers(name,country,website,contact,reliability_status)')
       .eq('product_id', id)
       .order('quoted_at', { ascending: false }),
     supabase
@@ -95,7 +127,7 @@ export default async function ProductDetailPage({
       .limit(0),
     supabase
       .from('commerce_financial_scenarios')
-      .select('quote_verification_status,assumptions,scenarios,calculated_at')
+      .select('quote_verification_status,inputs,assumptions,scenarios,calculated_at')
       .eq('product_id', id)
       .order('calculated_at', { ascending: false })
       .limit(1),
@@ -129,6 +161,14 @@ export default async function ProductDetailPage({
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle(),
+    supabase
+      .from('commerce_approval_requests')
+      .select('id,status,decision_notes,created_at,decided_at')
+      .eq('product_id', id)
+      .eq('action_type', 'approve_product')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle(),
   ]);
   const foundationMissing = isMissingSchemaColumn(schemaError);
   if (!product) notFound();
@@ -138,9 +178,25 @@ export default async function ProductDetailPage({
   const scenarioViews: ScenarioView[] = Array.isArray(latestScenario?.scenarios)
     ? latestScenario.scenarios.filter(isScenarioView)
     : [];
+  const expectedScenario = scenarioViews.find((scenario) => scenario.name === 'expected');
   const opportunityRationale: string[] = Array.isArray(assessments?.[0]?.rationale)
     ? assessments[0].rationale.filter((item: unknown): item is string => typeof item === 'string')
     : [];
+  const listingPackage = getListingPackage(product.specifications);
+  const conceptImage = getConceptImage(product.specifications);
+  const productDevelopment = getProductDevelopment(product.specifications);
+  const financeInputs = isFinanceInputs(latestScenario?.inputs) ? latestScenario.inputs : null;
+  const financeAssumptions = Array.isArray(latestScenario?.assumptions)
+    ? latestScenario.assumptions.filter((item: unknown): item is string => typeof item === 'string')
+    : [];
+  const identitySpecifications =
+    product.specifications &&
+    typeof product.specifications === 'object' &&
+    !Array.isArray(product.specifications)
+      ? Object.entries(product.specifications).filter(
+          ([key]) => key !== 'listingPackage' && key !== 'conceptImage',
+        )
+      : [];
   let amazonEvents: {
     id: string;
     previous_status: string | null;
@@ -161,6 +217,8 @@ export default async function ProductDetailPage({
   }
   const authorizedImage =
     product.image_url && product.image_rights_status === 'authorized' ? product.image_url : null;
+  const displayImage = authorizedImage ?? conceptImage?.url ?? null;
+  const displayImageIsConcept = !authorizedImage && Boolean(conceptImage);
   const productPageMissing = getProductPageReadiness(product);
   const quoteDate = new Date().toISOString().slice(0, 10);
   const comparisonOffersByCurrency = new Map<string, typeof offers>();
@@ -237,6 +295,30 @@ export default async function ProductDetailPage({
     Date.now() - new Date(publicPage.public_access_checked_at).getTime() >= 0 &&
     Date.now() - new Date(publicPage.public_access_checked_at).getTime() <= 24 * 60 * 60 * 1000,
   );
+  const outstandingInformation = [
+    !product.category ? 'Product category' : null,
+    !product.description ? 'Product description' : null,
+    !product.target_audience ? 'Target customer' : null,
+    identitySpecifications.length === 0 ? 'Specifications or features' : null,
+    !Array.isArray(product.variants) || product.variants.length === 0 ? 'Product variations' : null,
+    !displayImage ? 'Authorized product image or AI concept image' : null,
+    !evidence?.length ? 'Market evidence' : null,
+    !offers?.length ? 'Supplier offer or quotation' : null,
+    !latestScenario ? 'Financial scenario' : null,
+    !listingPackage ? 'Listing-ready package' : null,
+  ].filter((item): item is string => Boolean(item));
+  const decisionLabel =
+    generalApproval?.status === 'approved'
+      ? outstandingInformation.length === 0
+        ? 'Ready to sell'
+        : 'Approved - completeness pending'
+      : generalApproval?.status === 'rejected'
+        ? 'Reject'
+        : assessments?.[0]?.recommendation === 'reject'
+          ? 'Reject'
+          : assessments?.[0]?.recommendation === 'launch_first'
+            ? 'Approve'
+            : 'Investigate further';
   return (
     <main className="commerce-shell discovery-shell">
       <CommerceSidebar active="search" />
@@ -260,6 +342,31 @@ export default async function ProductDetailPage({
             Evidence-based opportunity assessment was saved.
           </div>
         )}
+        {query.package === 'saved' && (
+          <div className="commerce-alert commerce-success" role="status">
+            Listing-ready package saved.
+          </div>
+        )}
+        {query.concept === 'saved' && (
+          <div className="commerce-alert commerce-success" role="status">
+            AI concept image saved and labelled as a concept.
+          </div>
+        )}
+        {query.approval === 'requested' && (
+          <div className="commerce-alert commerce-success" role="status">
+            Product approval request created.
+          </div>
+        )}
+        {query.approval === 'pending' && (
+          <div className="commerce-alert" role="status">
+            Product approval is already pending.
+          </div>
+        )}
+        {query.approval === 'missing' && (
+          <div className="commerce-alert" role="alert">
+            Product approval blocked. Missing: {query.missing || 'critical product information'}.
+          </div>
+        )}
         {query.amazon && (
           <div className="commerce-alert commerce-success" role="status">
             {query.amazon === 'approval_requested'
@@ -275,8 +382,18 @@ export default async function ProductDetailPage({
           <section className="commerce-detail-main">
             <div className="commerce-detail-title">
               <div className="commerce-product-image general large">
-                {authorizedImage ? (
-                  <Image src={authorizedImage} alt={product.name} fill unoptimized sizes="168px" />
+                {displayImage ? (
+                  <Image
+                    src={displayImage}
+                    alt={
+                      displayImageIsConcept
+                        ? `${product.name} - AI-generated concept`
+                        : product.name
+                    }
+                    fill
+                    unoptimized
+                    sizes="168px"
+                  />
                 ) : (
                   <div className="commerce-image-pending">
                     <span aria-hidden="true">◇</span>
@@ -314,8 +431,311 @@ export default async function ProductDetailPage({
                     · {product.image_rights_status?.replaceAll('_', ' ') || 'unverified'}
                   </p>
                 )}
+                {displayImageIsConcept && (
+                  <p>
+                    <strong>AI-generated concept image.</strong> This is not an actual product
+                    photograph.
+                    {conceptImage?.note ? ` ${conceptImage.note}` : ''}
+                    {conceptImage?.sourceUrl && (
+                      <>
+                        {' '}
+                        <a href={conceptImage.sourceUrl} rel="noreferrer" target="_blank">
+                          {conceptImage.sourceName || 'Concept source'} ↗
+                        </a>
+                      </>
+                    )}
+                  </p>
+                )}
               </div>
             </div>
+            <section className="commerce-panel">
+              <div className="commerce-panel-heading">
+                <div>
+                  <p>PRODUCT IDENTITY</p>
+                  <h2>Features, specifications and variations</h2>
+                </div>
+              </div>
+              <dl className="commerce-connection-status">
+                <div>
+                  <dt>Target customer</dt>
+                  <dd>{product.target_audience || 'Not recorded'}</dd>
+                </div>
+                <div>
+                  <dt>Intended use</dt>
+                  <dd>{listingPackage?.intendedUse || 'Not recorded'}</dd>
+                </div>
+              </dl>
+              {identitySpecifications.length > 0 ? (
+                <div className="commerce-evidence">
+                  {identitySpecifications.map(([key, value]) => (
+                    <article key={key}>
+                      <strong>{key}</strong>
+                      <p>{typeof value === 'string' ? value : JSON.stringify(value, null, 2)}</p>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <p className="commerce-form-note">
+                  Specifications and features are missing. Add them in the product editor.
+                </p>
+              )}
+              {Array.isArray(product.variants) && product.variants.length > 0 ? (
+                <div className="commerce-evidence">
+                  {product.variants.map((variant: unknown, index: number) => (
+                    <article key={`${index}-${JSON.stringify(variant)}`}>
+                      <strong>Variation {index + 1}</strong>
+                      <p>{JSON.stringify(variant, null, 2)}</p>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <p className="commerce-form-note">
+                  Product variations are missing. Add them in the product editor.
+                </p>
+              )}
+            </section>
+            <section className="commerce-panel">
+              <div className="commerce-panel-heading">
+                <div>
+                  <p>PRODUCT DEVELOPMENT</p>
+                  <h2>Differentiation and AI proposal</h2>
+                </div>
+              </div>
+              {productDevelopment ? (
+                <div className="commerce-evidence">
+                  <article>
+                    <strong>{productDevelopment.name}</strong>
+                    <p>{productDevelopment.description}</p>
+                    {productDevelopment.features.length > 0 && (
+                      <p>
+                        <strong>Features:</strong> {productDevelopment.features.join(', ')}
+                      </p>
+                    )}
+                    <p>
+                      <strong>Target customer:</strong> {productDevelopment.targetAudience}
+                    </p>
+                    <p>
+                      <strong>Intended use:</strong> {productDevelopment.intendedUse}
+                    </p>
+                    <p>
+                      <strong>Differentiation proposal:</strong>{' '}
+                      {productDevelopment.differentiation}
+                    </p>
+                    <p>
+                      <strong>Concept image brief:</strong> {productDevelopment.imageBrief}
+                    </p>
+                    <small>{productDevelopment.confidence}% proposal confidence</small>
+                    {productDevelopment.missingInformation.length > 0 && (
+                      <p>
+                        <strong>Missing information:</strong>{' '}
+                        {productDevelopment.missingInformation.join('; ')}
+                      </p>
+                    )}
+                    {productDevelopment.risks.length > 0 && (
+                      <p>
+                        <strong>Risks:</strong> {productDevelopment.risks.join('; ')}
+                      </p>
+                    )}
+                  </article>
+                </div>
+              ) : (
+                <p className="commerce-form-note">
+                  No saved development proposal. Queue product-specific research to generate one
+                  with Groq.
+                </p>
+              )}
+            </section>
+            <section className="commerce-panel">
+              <div className="commerce-panel-heading">
+                <div>
+                  <p>SELLING PACKAGE</p>
+                  <h2>Listing-ready content</h2>
+                </div>
+              </div>
+              {listingPackage ? (
+                <div className="commerce-evidence">
+                  <article>
+                    <strong>{listingPackage.title}</strong>
+                    <p>{listingPackage.description}</p>
+                    {listingPackage.keySellingPoints.length > 0 && (
+                      <ul>
+                        {listingPackage.keySellingPoints.map((point) => (
+                          <li key={point}>{point}</li>
+                        ))}
+                      </ul>
+                    )}
+                    <small>
+                      {listingPackage.category}
+                      {listingPackage.suggestedPriceZar !== null &&
+                        ` · Suggested price R ${listingPackage.suggestedPriceZar.toFixed(2)}`}
+                    </small>
+                    {listingPackage.keywords.length > 0 && (
+                      <p>Keywords: {listingPackage.keywords.join(', ')}</p>
+                    )}
+                    {listingPackage.specifications && (
+                      <p>Listing specifications: {listingPackage.specifications}</p>
+                    )}
+                    {listingPackage.listingContent && <p>{listingPackage.listingContent}</p>}
+                  </article>
+                </div>
+              ) : (
+                <p className="commerce-form-note">
+                  Listing-ready content is missing. Complete the package below before approval.
+                </p>
+              )}
+              <details className="commerce-product-editor">
+                <summary>
+                  {listingPackage ? 'Edit listing package' : 'Create listing package'}
+                </summary>
+                <form
+                  action="/api/commerce-intelligence/products"
+                  className="commerce-form commerce-form-layout"
+                  method="post"
+                >
+                  <input name="action" type="hidden" value="save_listing_package" />
+                  <input name="productId" type="hidden" value={product.id} />
+                  <label>
+                    Sales title
+                    <input
+                      defaultValue={listingPackage?.title ?? product.name}
+                      maxLength={240}
+                      name="title"
+                      required
+                    />
+                  </label>
+                  <label>
+                    Compelling product description
+                    <textarea
+                      defaultValue={listingPackage?.description ?? product.description ?? ''}
+                      maxLength={4000}
+                      name="description"
+                      required
+                    />
+                  </label>
+                  <label>
+                    Key selling points (one per line)
+                    <textarea
+                      defaultValue={listingPackage?.keySellingPoints.join('\n') ?? ''}
+                      name="keySellingPoints"
+                    />
+                  </label>
+                  <label>
+                    Listing specifications
+                    <textarea
+                      defaultValue={listingPackage?.specifications ?? ''}
+                      maxLength={4000}
+                      name="specifications"
+                    />
+                  </label>
+                  <label>
+                    Keywords (comma-separated)
+                    <input
+                      defaultValue={listingPackage?.keywords.join(', ') ?? ''}
+                      name="keywords"
+                    />
+                  </label>
+                  <label>
+                    Listing category
+                    <input
+                      defaultValue={listingPackage?.category ?? product.category ?? ''}
+                      maxLength={120}
+                      name="category"
+                      required
+                    />
+                  </label>
+                  <label>
+                    Suggested price (ZAR)
+                    <input
+                      defaultValue={listingPackage?.suggestedPriceZar ?? ''}
+                      min="0.01"
+                      name="suggestedPriceZar"
+                      step="0.01"
+                      type="number"
+                    />
+                  </label>
+                  <label>
+                    Intended use
+                    <input
+                      defaultValue={listingPackage?.intendedUse ?? ''}
+                      maxLength={500}
+                      name="intendedUse"
+                    />
+                  </label>
+                  <label>
+                    Listing-ready content
+                    <textarea
+                      defaultValue={listingPackage?.listingContent ?? ''}
+                      maxLength={12000}
+                      name="listingContent"
+                    />
+                  </label>
+                  <button className="commerce-primary" type="submit">
+                    Save listing package
+                  </button>
+                </form>
+              </details>
+            </section>
+            <section className="commerce-panel">
+              <div className="commerce-panel-heading">
+                <div>
+                  <p>PRODUCT IMAGES</p>
+                  <h2>Actual image or AI concept</h2>
+                </div>
+              </div>
+              <p className="commerce-form-note">
+                Authorized supplier images are shown when available. AI-generated concept images are
+                saved separately and remain labelled as concepts, not actual photographs.
+              </p>
+              <details className="commerce-product-editor">
+                <summary>{conceptImage ? 'Edit concept image' : 'Add concept image URL'}</summary>
+                <form
+                  action="/api/commerce-intelligence/products"
+                  className="commerce-form commerce-form-layout"
+                  method="post"
+                >
+                  <input name="action" type="hidden" value="save_concept_image" />
+                  <input name="productId" type="hidden" value={product.id} />
+                  <label>
+                    AI concept image URL
+                    <input
+                      defaultValue={conceptImage?.url ?? ''}
+                      maxLength={2000}
+                      name="conceptImageUrl"
+                      required
+                      type="url"
+                    />
+                  </label>
+                  <label>
+                    Concept label or note
+                    <input
+                      defaultValue={conceptImage?.note ?? 'AI-generated concept only.'}
+                      maxLength={1000}
+                      name="conceptImageNote"
+                    />
+                  </label>
+                  <label>
+                    Generator or source name
+                    <input
+                      defaultValue={conceptImage?.sourceName ?? ''}
+                      maxLength={240}
+                      name="conceptImageSourceName"
+                    />
+                  </label>
+                  <label>
+                    Generator or source URL
+                    <input
+                      defaultValue={conceptImage?.sourceUrl ?? ''}
+                      maxLength={2000}
+                      name="conceptImageSourceUrl"
+                      type="url"
+                    />
+                  </label>
+                  <button className="commerce-primary" type="submit">
+                    Save concept image
+                  </button>
+                </form>
+              </details>
+            </section>
             <section className="commerce-panel commerce-product-editor">
               {schemaError && (
                 <div className="commerce-alert" role="status">
@@ -633,6 +1053,16 @@ export default async function ProductDetailPage({
                 submission outcomes. It does not connect to Amazon SP-API or submit listings
                 automatically.
               </p>
+              <ProductSalesTools
+                productName={product.name}
+                title={listingPackage?.title || ''}
+                description={listingPackage?.description || product.description || ''}
+                category={listingPackage?.category || product.category || ''}
+                keywords={listingPackage?.keywords || []}
+                specifications={listingPackage?.specifications || ''}
+                sellingPoints={listingPackage?.keySellingPoints || []}
+                publicUrl={publicProductUrl || ''}
+              />
               {amazonSubmissionError || listingApprovalError ? (
                 <div className="commerce-alert" role="status">
                   Apply migration 20261210002000_commerce_public_pages_and_pricing.sql to enable
@@ -947,6 +1377,96 @@ export default async function ProductDetailPage({
                   ))}
                 </div>
               )}
+              {financeInputs && expectedScenario && (
+                <div className="commerce-profit-grid">
+                  <article>
+                    <span>Supplier cost · {latestScenario?.quote_verification_status}</span>
+                    <strong>
+                      R{' '}
+                      {(financeInputs.supplierCost * financeInputs.exchangeRateZarPerUnit).toFixed(
+                        2,
+                      )}
+                    </strong>
+                    <small>
+                      {financeInputs.supplierCurrency} · exchange rate{' '}
+                      {financeInputs.exchangeRateZarPerUnit}
+                    </small>
+                  </article>
+                  <article>
+                    <span>International shipping</span>
+                    <strong>R {financeInputs.internationalShipping.toFixed(2)}</strong>
+                  </article>
+                  <article>
+                    <span>Insurance</span>
+                    <strong>R {financeInputs.insurance.toFixed(2)}</strong>
+                  </article>
+                  <article>
+                    <span>Customs duty</span>
+                    <strong>R {expectedScenario.economics.customsDutyZar.toFixed(2)}</strong>
+                    <small>{(financeInputs.customsDutyRate * 100).toFixed(2)}% rate</small>
+                  </article>
+                  <article>
+                    <span>Import VAT</span>
+                    <strong>R {expectedScenario.economics.importVatZar.toFixed(2)}</strong>
+                    <small>{(financeInputs.vatRate * 100).toFixed(2)}% rate</small>
+                  </article>
+                  <article>
+                    <span>Clearing + local transport</span>
+                    <strong>
+                      R {(financeInputs.clearing + financeInputs.localTransport).toFixed(2)}
+                    </strong>
+                  </article>
+                  <article>
+                    <span>Packaging + fulfilment</span>
+                    <strong>
+                      R {(financeInputs.packaging + financeInputs.fulfilment).toFixed(2)}
+                    </strong>
+                  </article>
+                  <article>
+                    <span>Platform, advertising and returns</span>
+                    <strong>
+                      R{' '}
+                      {(
+                        expectedScenario.economics.marketplaceFeesZar +
+                        expectedScenario.economics.advertisingZar +
+                        expectedScenario.economics.returnsAllowanceZar
+                      ).toFixed(2)}
+                    </strong>
+                  </article>
+                  <article>
+                    <span>Other variable cost</span>
+                    <strong>R {financeInputs.otherVariableCost.toFixed(2)}</strong>
+                  </article>
+                  <article>
+                    <span>Expected landed cost</span>
+                    <strong>R {expectedScenario.economics.landedCostZar.toFixed(2)}</strong>
+                  </article>
+                  <article>
+                    <span>Gross profit</span>
+                    <strong>R {expectedScenario.economics.grossProfitZar.toFixed(2)}</strong>
+                  </article>
+                  <article>
+                    <span>Contribution profit</span>
+                    <strong>R {expectedScenario.economics.contributionProfitZar.toFixed(2)}</strong>
+                  </article>
+                  <article>
+                    <span>Suggested selling price</span>
+                    <strong>
+                      {expectedScenario.economics.suggestedSellingPriceZar === null
+                        ? 'Unavailable'
+                        : `R ${expectedScenario.economics.suggestedSellingPriceZar.toFixed(2)}`}
+                    </strong>
+                  </article>
+                </div>
+              )}
+              {financeAssumptions.length > 0 && (
+                <div className="commerce-form-note">
+                  <strong>Financial evidence and assumptions</strong>
+                  {financeAssumptions.map((item) => (
+                    <p key={item}>{item}</p>
+                  ))}
+                </div>
+              )}
               <details className="commerce-product-editor">
                 <summary>Calculate financial scenarios</summary>
                 <form
@@ -1230,6 +1750,11 @@ export default async function ProductDetailPage({
                         </small>
                       </div>
                       <p>{item.observation}</p>
+                      {item.source_url && (
+                        <a href={item.source_url} rel="noreferrer" target="_blank">
+                          Research source ↗
+                        </a>
+                      )}
                       <span>
                         {item.confidence == null
                           ? 'Confidence pending'
@@ -1246,6 +1771,55 @@ export default async function ProductDetailPage({
             </section>
           </section>
           <aside className="commerce-detail-aside">
+            <section className="commerce-panel">
+              <p>DECISION STATUS</p>
+              <strong className="commerce-score">{decisionLabel}</strong>
+              {assessments?.[0] ? (
+                <small>
+                  {assessments[0].confidence}% confidence ·{' '}
+                  {assessments[0].recommendation.replaceAll('_', ' ')}
+                </small>
+              ) : (
+                <small>Opportunity assessment pending</small>
+              )}
+              {outstandingInformation.length > 0 ? (
+                <div className="commerce-form-note">
+                  <strong>Outstanding information</strong>
+                  <ul>
+                    {outstandingInformation.map((item) => (
+                      <li key={item}>{item}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <p className="commerce-form-note">
+                  Required product, evidence, supplier, financial, listing and approval fields are
+                  present.
+                </p>
+              )}
+              {generalApprovalError ? (
+                <p className="commerce-form-note">
+                  General product approval state could not be loaded.
+                </p>
+              ) : generalApproval ? (
+                <p className="commerce-form-note">
+                  General approval status: <strong>{generalApproval.status}</strong>
+                  {generalApproval.decision_notes ? ` · ${generalApproval.decision_notes}` : ''}
+                </p>
+              ) : (
+                <form action="/api/commerce-intelligence/approvals" method="post">
+                  <input name="action" type="hidden" value="request_product_approval" />
+                  <input name="productId" type="hidden" value={product.id} />
+                  <button
+                    className="commerce-primary"
+                    disabled={outstandingInformation.length > 0}
+                    type="submit"
+                  >
+                    Request product approval
+                  </button>
+                </form>
+              )}
+            </section>
             <section className="commerce-panel">
               <p>OPPORTUNITY SCORE</p>
               <strong className="commerce-score">
@@ -1304,26 +1878,58 @@ export default async function ProductDetailPage({
                 </p>
               )}
               {offers?.length ? (
-                offers.map((offer) => (
-                  <div className="commerce-offer" key={offer.id}>
-                    <strong>
-                      {Array.isArray(offer.commerce_suppliers)
-                        ? offer.commerce_suppliers[0]?.name
-                        : offer.commerce_suppliers?.name || 'Supplier'}{' '}
-                      · {offer.currency} {Number(offer.unit_price).toFixed(2)}
-                    </strong>
-                    <small>
-                      Quote {offer.verification_status} · Supplier{' '}
-                      {(Array.isArray(offer.commerce_suppliers)
-                        ? offer.commerce_suppliers[0]?.reliability_status
-                        : offer.commerce_suppliers?.reliability_status) || 'unqualified'}{' '}
-                      ·{' '}
-                      {offer.lead_time_days == null
-                        ? 'Lead time pending'
-                        : `${offer.lead_time_days} days`}
-                    </small>
-                  </div>
-                ))
+                offers.map((offer) => {
+                  const supplier = Array.isArray(offer.commerce_suppliers)
+                    ? offer.commerce_suppliers[0]
+                    : offer.commerce_suppliers;
+                  return (
+                    <div className="commerce-offer" key={offer.id}>
+                      <strong>
+                        {supplier?.name || 'Supplier'} · {offer.currency}{' '}
+                        {Number(offer.unit_price).toFixed(2)}
+                      </strong>
+                      <small>
+                        Quote {offer.verification_status} · Supplier{' '}
+                        {supplier?.reliability_status || 'unqualified'} ·{' '}
+                        {offer.lead_time_days == null
+                          ? 'Availability / lead time pending'
+                          : `Availability / lead time ${offer.lead_time_days} days`}
+                      </small>
+                      <p>
+                        Location: {supplier?.country || 'Not recorded'}
+                        {supplier?.website && (
+                          <>
+                            {' '}
+                            ·{' '}
+                            <a href={supplier.website} rel="noreferrer" target="_blank">
+                              Supplier website ↗
+                            </a>
+                          </>
+                        )}
+                        {supplier?.contact && <> · Contact: {supplier.contact}</>}
+                      </p>
+                      <p>
+                        MOQ:{' '}
+                        {offer.minimum_order_quantity == null
+                          ? 'Not recorded'
+                          : offer.minimum_order_quantity}
+                        {offer.quote_valid_until &&
+                          ` · Quote valid through ${new Date(offer.quote_valid_until).toLocaleDateString('en-ZA')}`}
+                        {offer.payment_terms && ` · ${offer.payment_terms}`}
+                      </p>
+                      {offer.source_url ? (
+                        <p>
+                          <a href={offer.source_url} rel="noreferrer" target="_blank">
+                            Product source / quotation ↗
+                          </a>
+                        </p>
+                      ) : (
+                        <p>Quotation source URL missing.</p>
+                      )}
+                      {offer.notes && <p>{offer.notes}</p>}
+                    </div>
+                  );
+                })
               ) : (
                 <div className="commerce-empty compact">
                   <p>No supplier offers recorded.</p>

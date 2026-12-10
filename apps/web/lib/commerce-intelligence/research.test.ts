@@ -44,7 +44,7 @@ test('specialist analysis receives prior findings and only retains source-indexe
                 {
                   sourceIndex: 0,
                   claim: 'The source discusses customer preferences.',
-                  evidenceType: 'customer_need',
+                  evidenceType: 'purchase_motivation',
                   confidence: 70,
                 },
                 {
@@ -143,30 +143,26 @@ test('research results retain only source-backed model findings', async () => {
     assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer test-secret');
     const body = JSON.parse(String(init?.body));
     assert.equal(body.response_format.type, 'json_object');
+    assert.equal(body.max_completion_tokens, 4000);
     modelCall += 1;
-    const content =
-      modelCall === 1
-        ? JSON.stringify({
-            queries: ['customer needs for family apparel', 'family apparel market trends'],
-          })
-        : JSON.stringify({
-            summary: 'Search snippets indicate a possible customer need; verify source pages.',
-            findings: [
-              {
-                sourceIndex: 0,
-                claim: 'A source snippet discusses customer product preferences.',
-                evidenceType: 'customer_need',
-                confidence: 55,
-              },
-              {
-                sourceIndex: 99,
-                claim: 'This source index does not exist.',
-                evidenceType: 'demand',
-                confidence: 90,
-              },
-            ],
-            limitations: ['Search snippets are unverified.'],
-          });
+    const content = JSON.stringify({
+      summary: 'Search snippets indicate a possible customer need; verify source pages.',
+      findings: [
+        {
+          sourceIndex: 0,
+          claim: 'A source snippet discusses customer product preferences.',
+          evidenceType: 'customer_need',
+          confidence: 0.55,
+        },
+        {
+          sourceIndex: 99,
+          claim: 'This source index does not exist.',
+          evidenceType: 'demand',
+          confidence: 90,
+        },
+      ],
+      limitations: ['Search snippets are unverified.'],
+    });
     return Response.json({
       model: 'test-model',
       choices: [{ message: { content }, finish_reason: 'stop' }],
@@ -180,8 +176,10 @@ test('research results retain only source-backed model findings', async () => {
     assert.equal(result.analysisProvider, 'groq');
     assert.equal(result.findings.length, 1);
     assert.equal(result.findings[0].sourceIndex, 0);
+    assert.equal(result.findings[0].confidence, 55);
+    assert.equal(result.findings[0].evidenceType, 'customer_need');
     assert.equal(result.sources[0].url.startsWith('https://research.test/'), true);
-    assert.equal(modelCall, 2);
+    assert.equal(modelCall, 1);
   } finally {
     globalThis.fetch = originalFetch;
     if (priorEnv.groqKey === undefined) delete process.env.GROQ_API_KEY;

@@ -101,6 +101,66 @@ test('product innovation returns source-bounded concepts as proposals', async ()
   }
 });
 
+test('product discovery returns five source-bounded catalogue candidates', async () => {
+  const originalFetch = globalThis.fetch;
+  const priorEnv = {
+    groqKey: process.env.GROQ_API_KEY,
+    groqModel: process.env.GROQ_MODEL,
+  };
+  process.env.GROQ_API_KEY = 'test-secret';
+  process.env.GROQ_MODEL = 'test-model';
+  globalThis.fetch = async () =>
+    Response.json({
+      model: 'test-model',
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              summary: 'Five products are supported by the supplied source.',
+              findings: [],
+              limitations: ['The source evidence remains unverified.'],
+              productCandidates: Array.from({ length: 5 }, (_, index) => ({
+                name: `Candidate product ${index + 1}`,
+                category: 'Consumer goods',
+                targetAudience: 'South African households',
+                rationale: 'The source supports this demand signal.',
+                sourceIndexes: [0],
+                confidence: 75,
+              })),
+            }),
+          },
+        },
+      ],
+      usage: { prompt_tokens: 15, completion_tokens: 20 },
+    });
+
+  try {
+    const result = await runCommerceAgent('product_discovery', {
+      researchQuestion: 'Find five products with demand evidence',
+      geography: 'South Africa',
+      sources: [
+        {
+          title: 'Demand source',
+          url: 'https://research.test/demand',
+          snippet: 'South African households show demand for practical consumer goods.',
+          query: 'South Africa consumer demand',
+          retrievedAt: new Date().toISOString(),
+        },
+      ],
+    });
+    assert.equal(result.status, 'succeeded');
+    assert.equal(result.payload.catalogueCreationRequested, true);
+    assert.ok(Array.isArray(result.payload.productCandidates));
+    assert.equal(result.payload.productCandidates.length, 5);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (priorEnv.groqKey === undefined) delete process.env.GROQ_API_KEY;
+    else process.env.GROQ_API_KEY = priorEnv.groqKey;
+    if (priorEnv.groqModel === undefined) delete process.env.GROQ_MODEL;
+    else process.env.GROQ_MODEL = priorEnv.groqModel;
+  }
+});
+
 test('Amazon agent checks local product completeness without claiming public verification', async () => {
   const result = await runCommerceAgent('amazon_preparation', {
     researchQuestion: 'Prepare an approved product page',
