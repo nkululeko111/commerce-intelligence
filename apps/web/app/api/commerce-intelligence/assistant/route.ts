@@ -128,6 +128,9 @@ export async function POST(request: Request) {
   if (body.type === 'save') {
     return saveProduct(auth.supabase, auth.user.id, body.product);
   }
+  if (body.type === 'save-all') {
+    return saveProducts(auth.supabase, auth.user.id, body.products);
+  }
   if (body.type !== 'message') {
     return NextResponse.json({ error: 'Unsupported request.' }, { status: 400 });
   }
@@ -281,5 +284,68 @@ async function saveProduct(
     imageWarning: product.images?.[0]
       ? 'The picture is a research reference. It is not marked as authorised for a commercial listing.'
       : null,
+  });
+}
+
+async function saveProducts(
+  supabase: NonNullable<Awaited<ReturnType<typeof createServerSupabaseClient>>>,
+  ownerId: string,
+  value: unknown,
+) {
+  if (!Array.isArray(value) || value.length === 0) {
+    return NextResponse.json({ error: 'No product packages were provided.' }, { status: 400 });
+  }
+  const valid = value.filter(
+    (item): item is CommerceOpportunity =>
+      isRecord(item) && typeof item.name === 'string' && Boolean(item.name.trim()),
+  );
+  if (valid.length === 0) {
+    return NextResponse.json({ error: 'No valid product packages were provided.' }, { status: 400 });
+  }
+  const rows = valid.map((product) => {
+    const currency = /^[A-Z]{3}$/.test(product.sourcingCost?.currency || '')
+      ? product.sourcingCost.currency
+      : 'ZAR';
+    return {
+      owner_id: ownerId,
+      name: product.name.slice(0, 180),
+      description: product.description?.slice(0, 2000) || null,
+      category: product.category?.slice(0, 80) || null,
+      market: 'South Africa',
+      source_url: product.sources?.[0]?.url || null,
+      image_url: product.images?.[0]?.url || null,
+      image_source_url: product.images?.[0]?.sourceUrl || null,
+      image_source_name: product.images?.[0]?.sourceName?.slice(0, 180) || null,
+      image_rights_status: product.images?.[0] ? 'review_required' : 'unverified',
+      lifecycle_status: 'discovered',
+      selling_price_zar: product.sellingPriceZar,
+      target_audience: product.targetCustomer?.slice(0, 240) || null,
+      is_favorite: true,
+      acquisition_cost: product.sourcingCost?.amount,
+      acquisition_currency: currency,
+      notes: packageToMarkdown(product).slice(0, 8000),
+      selling_package: product,
+      updated_at: new Date().toISOString(),
+    };
+  });
+  let saved = await supabase.from('commerce_products').insert(rows).select('id,name');
+  if (saved.error && isMissingSchemaColumn(saved.error)) {
+    const withoutPackage = rows.map((row) => {
+      const fallback = { ...row } as Partial<typeof row>;
+      delete fallback.selling_package;
+      return fallback;
+    });
+    saved = await supabase.from('commerce_products').insert(withoutPackage).select('id,name');
+  }
+  if (saved.error) {
+    return NextResponse.json(
+      { error: schemaWarning(saved.error) || 'The products could not be saved.' },
+      { status: 400 },
+    );
+  }
+  return NextResponse.json({
+    savedCount: saved.data?.length ?? valid.length,
+    imageWarning:
+      'Pictures are research references unless their reuse rights are authorised for commercial listings.',
   });
 }

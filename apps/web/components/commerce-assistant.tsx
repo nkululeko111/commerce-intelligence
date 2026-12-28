@@ -1,6 +1,7 @@
 'use client';
 
 import Image from 'next/image';
+import Link from 'next/link';
 import { FormEvent, useEffect, useState } from 'react';
 import type {
   AssistantAction,
@@ -135,6 +136,27 @@ export default function CommerceAssistant({ email }: { email: string }) {
     }
   }
 
+  async function saveAll(products: CommerceOpportunity[]) {
+    if (products.length === 0) return;
+    setBusy(true);
+    setError('');
+    try {
+      const response = await fetch('/api/commerce-intelligence/assistant', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'save-all', products }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Products could not be saved.');
+      setWarning(`${data.savedCount ?? products.length} products saved to the catalogue.`);
+      void refreshSidebar();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Products could not be saved.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function exportPackage(product: CommerceOpportunity, format: 'json' | 'markdown') {
     const content =
       format === 'json'
@@ -156,6 +178,9 @@ export default function CommerceAssistant({ email }: { email: string }) {
           <span aria-hidden="true">ZH</span>
           <div><strong>ZAR HORIZON</strong><small>Commerce Intelligence</small></div>
         </div>
+        <Link className="zh-catalogue-link" href="/commerce-intelligence/catalogue">
+          View product dashboard
+        </Link>
         <button className="zh-new-chat" onClick={newConversation} type="button">＋ New conversation</button>
         <nav className="zh-history" aria-label="Conversation history">
           <p>Conversations</p>
@@ -192,7 +217,10 @@ export default function CommerceAssistant({ email }: { email: string }) {
       <section className="zh-chat">
         <header className="zh-mobile-header">
           <strong>ZAR HORIZON</strong>
-          <button onClick={newConversation} type="button">＋ New</button>
+          <div>
+            <Link href="/commerce-intelligence/catalogue">Dashboard</Link>
+            <button onClick={newConversation} type="button">＋ New</button>
+          </div>
         </header>
         <div className="zh-messages">
           {messages.length === 0 ? (
@@ -231,6 +259,35 @@ export default function CommerceAssistant({ email }: { email: string }) {
             ))
           )}
         </div>
+        {messages.length > 0 &&
+          messages
+            .slice()
+            .reverse()
+            .find((message) => message.payload?.products?.length)?.payload?.products?.length && (
+            <div className="zh-save-all">
+              <span>
+                {(messages
+                  .slice()
+                  .reverse()
+                  .find((message) => message.payload?.products?.length)?.payload?.products || []).length}{' '}
+                research results
+              </span>
+              <button
+                disabled={busy}
+                onClick={() =>
+                  saveAll(
+                    messages
+                      .slice()
+                      .reverse()
+                      .find((message) => message.payload?.products?.length)?.payload?.products || [],
+                  )
+                }
+                type="button"
+              >
+                Save all to product table
+              </button>
+            </div>
+          )}
 
         {selected && (
           <ProductPackage
@@ -331,26 +388,69 @@ function ProductPackage({
   onExport: (product: CommerceOpportunity, format: 'json' | 'markdown') => void;
   onSave: (product: CommerceOpportunity) => void;
 }) {
+  async function copy(text: string) {
+    await navigator.clipboard.writeText(text);
+  }
   return (
     <aside className="zh-package">
       <header><strong>{product.name}</strong><button onClick={onClose} type="button">×</button></header>
       <div className="zh-package-scroll">
-        {product.images[0] && (
-          <div className="zh-package-image">
-            <Image alt={product.name} fill unoptimized sizes="420px" src={product.images[0].url} />
+        {product.images.length > 0 && (
+          <div className="zh-package-images">
+            {product.images.map((image, index) => (
+              <div className={`zh-package-image${index === 0 ? ' main' : ''}`} key={image.url}>
+                <Image alt={`${product.name} reference ${index + 1}`} fill unoptimized sizes="420px" src={image.url} />
+              </div>
+            ))}
           </div>
         )}
-        <section><h2>Opportunity</h2><p>{product.description}</p><p><strong>Why sell:</strong> {product.whySell}</p><p><strong>Target customer:</strong> {product.targetCustomer}</p></section>
-        <section><h2>Suppliers</h2>{product.suppliers.map((supplier) => (
+        <section className="zh-listing-section">
+          <div className="zh-copy-row"><h2>Listing title</h2><button onClick={() => void copy(product.listing.title || product.name)} type="button">Copy</button></div>
+          <p>{product.listing.title || product.name}</p>
+        </section>
+        <section className="zh-listing-section">
+          <div className="zh-copy-row"><h2>Commercial summary</h2></div>
+          <dl className="zh-listing-facts">
+            <div><dt>Category</dt><dd>{product.category}</dd></div>
+            <div><dt>Subcategory</dt><dd>{product.subcategory}</dd></div>
+            <div><dt>Brand</dt><dd>{product.brand}</dd></div>
+            <div><dt>Package quantity</dt><dd>{product.packageQuantity}</dd></div>
+            <div><dt>Selling price</dt><dd>{formatZar(product.sellingPriceZar)}</dd></div>
+            <div><dt>Purchase cost</dt><dd>{formatMoney(product.sourcingCost.amount, product.sourcingCost.currency)}</dd></div>
+            <div><dt>Estimated profit</dt><dd>{formatZar(product.economics?.contributionProfitZar ?? null)}</dd></div>
+          </dl>
+        </section>
+        <section className="zh-listing-section">
+          <div className="zh-copy-row"><h2>Description</h2><button onClick={() => void copy(product.listing.description)} type="button">Copy</button></div>
+          <p>{product.listing.description || product.description}</p>
+        </section>
+        <section className="zh-listing-section">
+          <div className="zh-copy-row"><h2>Key features</h2><button onClick={() => void copy(product.listing.keySellingPoints.join('\n'))} type="button">Copy</button></div>
+          <ul>{product.listing.keySellingPoints.map((point) => <li key={point}>{point}</li>)}</ul>
+        </section>
+        <section className="zh-listing-section">
+          <div className="zh-copy-row"><h2>Attributes & specifications</h2></div>
+          <dl className="zh-spec-list">
+            {Object.entries(product.specifications).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}
+            {product.listing.attributes.map((attribute) => <div key={attribute}><dt>Attribute</dt><dd>{attribute}</dd></div>)}
+            {product.variations.map((variation) => <div key={variation}><dt>Variation</dt><dd>{variation}</dd></div>)}
+          </dl>
+        </section>
+        <section className="zh-listing-section">
+          <div className="zh-copy-row"><h2>Search keywords</h2><button onClick={() => void copy(product.listing.keywords.join(', '))} type="button">Copy</button></div>
+          <p>{product.listing.keywords.join(', ') || 'Not stated'}</p>
+        </section>
+        <section className="zh-listing-section"><h2>Suppliers & sourcing</h2>{product.suppliers.map((supplier) => (
           <a href={supplier.url} key={`${supplier.name}-${supplier.url}`} rel="noreferrer" target="_blank">
             <strong>{supplier.name}</strong><span>{supplier.country}</span>
             <span>{formatMoney(supplier.listedPrice, supplier.currency)} · {supplier.verification}</span>
           </a>
         ))}<p>{product.cheapestNote}</p></section>
-        <section><h2>Selling strategy</h2><p>{product.positioning}</p><ul>{product.channels.map((channel) => <li key={channel}>{channel}</li>)}</ul></section>
-        <section><h2>Listing content</h2><h3>{product.listing.title}</h3><p>{product.listing.description}</p><ul>{product.listing.keySellingPoints.map((point) => <li key={point}>{point}</li>)}</ul></section>
-        <section><h2>Sources</h2>{product.sources.map((source) => <a href={source.url} key={source.url} rel="noreferrer" target="_blank">{source.title} ↗</a>)}</section>
-        {product.missingInformation.length > 0 && <section><h2>Not yet verified</h2><ul>{product.missingInformation.map((item) => <li key={item}>{item}</li>)}</ul></section>}
+        <details className="zh-research-sources">
+          <summary>Research & Sources</summary>
+          {product.sources.map((source) => <a href={source.url} key={source.url} rel="noreferrer" target="_blank">{source.title} ↗</a>)}
+          {product.missingInformation.length > 0 && <ul>{product.missingInformation.map((item) => <li key={item}>{item}</li>)}</ul>}
+        </details>
         <div className="zh-package-actions">
           <button onClick={() => onSave(product)} type="button">Save product</button>
           <button onClick={() => onExport(product, 'json')} type="button">Export JSON</button>

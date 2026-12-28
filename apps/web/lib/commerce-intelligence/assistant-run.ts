@@ -441,6 +441,19 @@ function normaliseOpportunity(
         })
       : null;
 
+  if (
+    sourcingAmount == null ||
+    sourcingCurrency !== 'ZAR' ||
+    priced?.sellingPriceZar == null ||
+    !Number.isFinite(priced.sellingPriceZar) ||
+    priced.sellingPriceZar <= 0
+  ) {
+    limitations.push(
+      'Dropped a recommendation because a credible ZAR supplier purchase price and usable selling price could not both be established.',
+    );
+    return null;
+  }
+
   const specifications: Record<string, string> = {};
   if (isRecord(value.specifications)) {
     for (const [key, spec] of Object.entries(value.specifications).slice(0, 8)) {
@@ -462,6 +475,9 @@ function normaliseOpportunity(
     id: crypto.randomUUID(),
     name,
     category: text(value.category, 80) || 'General',
+    subcategory: text(value.subcategory, 80) || 'Other',
+    brand: text(value.brand, 80) || 'Not stated',
+    packageQuantity: text(value.packageQuantity, 80) || 'Not stated',
     description: text(value.description, 500) || `See the cited pages for ${name}.`,
     whySell: text(value.whySell, 400) || 'The cited pages show public product information. Demand still needs your review.',
     targetCustomer: text(value.targetCustomer, 180) || 'South African shoppers',
@@ -511,6 +527,7 @@ function normaliseOpportunity(
       keywords: textList(isRecord(value.listing) ? value.listing.keywords : [], 12, 40),
       category: text(isRecord(value.listing) ? value.listing.category : '', 80) || text(value.category, 80),
       attributes: textList(isRecord(value.listing) ? value.listing.attributes : []),
+      variations: textList(isRecord(value.listing) ? value.listing.variations : []),
       socialCopy: text(isRecord(value.listing) ? value.listing.socialCopy : '', 500),
       whatsappMessage: text(isRecord(value.listing) ? value.listing.whatsappMessage : '', 500),
     },
@@ -542,6 +559,11 @@ function normaliseOpportunity(
 const SYSTEM = [
   'You are the Zar Horizon commerce assistant for a South African seller.',
   'Recommend what to sell, where it can be bought, whether the cited pages support a profit case, and how to sell it.',
+  'Recommend specific named products with quantity, size, colour, material or variation where relevant; never return broad categories.',
+  'Search for and use an advertised ZAR purchase/supplier price and a usable ZAR selling or retail price. Do not return a product if either price is missing.',
+  'Do not output null for sourcingCost.amount or sellingPriceZar. If prices cannot be established, omit the product.',
+  'Only claim demand or bestseller status when the supplied marketplace evidence supports it.',
+  'Keep the main result listing-ready: title, description, five features, category, subcategory, brand, specifications, variations, package quantity, keywords and prices.',
   'Use only the supplied public sources. Never invent suppliers, URLs, prices, images, reviews, sales figures, certifications or specifications.',
   'Every product must include sourceIndexes that exist in the source list. Prices must be numbers that appear in the cited source, with currency.',
   'If a price or supplier is not in the sources, leave the number null and say it is missing.',
@@ -638,6 +660,9 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
         {
           name: 'name using words from the sources',
           category: 'category',
+          subcategory: 'specific subcategory',
+          brand: 'brand printed on sources or null',
+          packageQuantity: 'package quantity from sources or missing',
           strategy: 'proven or original',
           description: 'what the product is',
           whySell: 'why it may be worth selling, with uncertainty',
@@ -675,6 +700,7 @@ export async function runAssistantTurn(input: TurnInput): Promise<TurnResult> {
             keywords: [],
             category: '',
             attributes: [],
+            variations: [],
             socialCopy: '',
             whatsappMessage: '',
           },

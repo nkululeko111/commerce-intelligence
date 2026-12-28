@@ -50,6 +50,9 @@ export type CommerceOpportunity = {
   id: string;
   name: string;
   category: string;
+  subcategory: string;
+  brand: string;
+  packageQuantity: string;
   description: string;
   whySell: string;
   targetCustomer: string;
@@ -94,6 +97,7 @@ export type CommerceOpportunity = {
     keywords: string[];
     category: string;
     attributes: string[];
+    variations: string[];
     socialCopy: string;
     whatsappMessage: string;
   };
@@ -178,7 +182,10 @@ export function buildSearchQueries(input: {
   }
   if (name && input.action) return [`${name} supplier price South Africa`];
   const question = input.message.replace(/\s+/g, ' ').trim().slice(0, 160);
-  return [`${question} South Africa supplier price`];
+  return [
+    `${question} exact product South Africa supplier wholesale price`,
+    `${question} exact product Takealot price South Africa`,
+  ];
 }
 
 function amountForms(amount: number) {
