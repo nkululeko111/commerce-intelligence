@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import { tavily } from '@tavily/core';
 import { createServerSupabaseClient } from '@/lib/supabase/server';
 
 type ImageResult = {
@@ -129,42 +128,65 @@ export async function POST(request: Request) {
   if (!query) return NextResponse.json({ error: 'A product name is required.' }, { status: 400 });
 
   try {
-    const client = tavily({ apiKey });
-    const response = await client.search(query, {
-      searchDepth: 'basic',
-      maxResults: 8,
-      includeImages: true,
-      includeImageDescriptions: true,
-      includeUsage: true,
-      safeSearch: true,
+    const tavilyResponse = await fetch('https://api.tavily.com/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        api_key: apiKey,
+        query,
+        search_depth: 'basic',
+        max_results: 8,
+        include_images: true,
+        include_image_descriptions: true,
+        include_usage: true,
+        safe_search: true,
+      }),
+      signal: AbortSignal.timeout(25_000),
     });
-    const sourceResults = response.results.slice(0, 8);
+    if (!tavilyResponse.ok) {
+      const detail = (await tavilyResponse.text()).slice(0, 300);
+      throw new Error(`Tavily returned HTTP ${tavilyResponse.status}${detail ? `: ${detail}` : ''}`);
+    }
+    const response = (await tavilyResponse.json()) as {
+      results?: Array<{
+        title?: string;
+        url?: string;
+        images?: unknown[];
+      }>;
+      images?: unknown[];
+    };
+    const sourceResults = (response.results || []).slice(0, 8);
     const images: ImageResult[] = [];
     for (const result of sourceResults) {
       const sourceUrl = publicHttpUrl(result.url);
       if (!sourceUrl) continue;
       for (const image of result.images || []) {
-        const imageUrl = publicHttpUrl(image.url);
+        const imageUrl = publicHttpUrl(typeof image === 'string' ? image : isRecord(image) ? image.url : null);
         if (!imageUrl) continue;
         images.push({
           url: imageUrl,
-          description: image.description || result.title || 'Product image result',
+          description:
+            (isRecord(image) && typeof image.description === 'string' ? image.description : '') ||
+            result.title ||
+            'Product image result',
           sourceName: result.title || new URL(sourceUrl).hostname,
           sourceUrl,
         });
       }
     }
     for (const image of response.images || []) {
-      const imageUrl = publicHttpUrl(image.url);
+      const imageUrl = publicHttpUrl(typeof image === 'string' ? image : isRecord(image) ? image.url : null);
       if (!imageUrl || images.some((item) => item.url === imageUrl)) continue;
+      const description =
+        isRecord(image) && typeof image.description === 'string' ? image.description : '';
       const sourceResult = sourceResults.find(
-        (result) => image.description && result.title && image.description.includes(result.title),
+        (result) => description && result.title && description.includes(result.title),
       );
       const sourceUrl = sourceResult ? publicHttpUrl(sourceResult.url) : null;
       if (!sourceUrl) continue;
       images.push({
         url: imageUrl,
-        description: image.description || 'Product image result',
+        description: description || 'Product image result',
         sourceName: sourceResult?.title || new URL(sourceUrl).hostname,
         sourceUrl,
       });
